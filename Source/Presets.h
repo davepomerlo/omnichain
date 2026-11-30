@@ -11,6 +11,7 @@ struct PresetSlot
     std::vector<float> values;    // real values in parameter order; NAN or missing = default
     bool bypass = false;
     const char* file = nullptr;   // NAM / IR file, relative to the OmniChain Library folder
+    const char* fileB = nullptr;  // Cab IR Loader: second IR to blend with
 };
 
 struct PresetDef

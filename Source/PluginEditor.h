@@ -121,7 +121,7 @@ public:
     void fileDragEnter (const juce::StringArray&, int, int) override { dragOver = true; repaint(); }
     void fileDragExit (const juce::StringArray&) override { dragOver = false; repaint(); }
     void filesDropped (const juce::StringArray& files, int, int) override;
-    void openFileChooser();
+    void openFileChooser (bool second = false);
     void openImportChooser();
     void importFiles (const juce::Array<juce::File>& files);
     void importInbox();
@@ -163,6 +163,34 @@ private:
     using BA = juce::AudioProcessorValueTreeState::ButtonAttachment;
     std::unique_ptr<SA> knobAtt[oc::kParamsPerSlot], mixAtt, levelAtt;
     std::unique_ptr<BA> powerAtt;
+};
+
+// Preset browser: search, automatic tags, favourites and your own presets, with each preset's effect chain
+class PresetBrowser : public juce::Component, private juce::ListBoxModel
+{
+public:
+    PresetBrowser (OmniChainProcessor& p);
+    void refresh();                                       // re-read presets and favourites
+    void paint (juce::Graphics&) override;
+    void resized() override;
+    std::function<void()> onClose;
+    struct Entry { juce::String name, chain; juce::StringArray tags; int factoryIndex = -1; juce::File file; };
+    static juce::StringArray tagsFor (const juce::String& name, const juce::Array<int>& types, const juce::StringArray& files, float ampGain);
+private:
+    int getNumRows() override { return shown.size(); }
+    void paintListBoxItem (int row, juce::Graphics&, int w, int h, bool selected) override;
+    void listBoxItemClicked (int row, const juce::MouseEvent&) override;
+    void listBoxItemDoubleClicked (int row, const juce::MouseEvent&) override;
+    void applyFilter();
+    void load (int row);
+    OmniChainProcessor& proc;
+    juce::Array<Entry> all, shown;
+    juce::StringArray favourites;
+    juce::String activeTag { "All" };
+    juce::TextEditor search;
+    juce::OwnedArray<juce::TextButton> tagButtons;
+    juce::TextButton closeBtn { "Done" };
+    juce::ListBox list { "presets", this };
 };
 
 // Big tuner readout shown over the chain while the tuner is on (standalone app)
@@ -234,6 +262,12 @@ private:
     juce::ComboBox presetBox;
     RCButton prevBtn { "<" }, nextBtn { ">" };
     juce::TextButton saveBtn { "Save" }, loadBtn { "More" };
+    juce::TextButton undoBtn { "Undo" }, redoBtn { "Redo" }, aBtn { "A" }, bBtn { "B" }, abCopyBtn { "Copy" }, browseBtn { "Browse" };
+    int historyTicks = 0;
+    bool userTouched = false;
+    void mouseDown (const juce::MouseEvent&) override { userTouched = true; }
+    void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override { userTouched = true; }
+    bool keyPressed (const juce::KeyPress& k) override;
     juce::Label learnBanner;
     juce::ComboBox sizeBox;
     ocui::Knob inKnob, mixKnob, outKnob;
@@ -247,6 +281,7 @@ private:
     juce::TooltipWindow tooltips { this, 700 };
     std::unique_ptr<StandaloneBar> standaloneBar;
     TunerOverlay tunerOverlay { proc };
+    PresetBrowser browser { proc };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (OmniChainPanel)
 };

@@ -560,10 +560,27 @@ void SlotCard::showLoadMenu()
         m.addSectionHeader (nam ? "Your captures" : "Your IRs");
         addLibraryFolder (m, mine, nam, proc.getSlotFile (index));
     }
+    // Cab IR Loader: a second IR (B) to blend with, from the library or your own files
+    int bStart = -1;
+    if (! nam && proc.getSlotType (index) == oc::FxCabIR && proc.engine.getSlotResource (index) != nullptr)
+    {
+        m.addSeparator();
+        PopupMenu b;
+        b.addItem (8, "Browse for your own file...");
+        bStart = libraryFiles.size();
+        if (root.isDirectory()) { b.addSeparator(); addLibraryFolder (b, root, false, proc.getSlotFileB (index)); }
+        if (mine.isDirectory()) { PopupMenu y; addLibraryFolder (y, mine, false, proc.getSlotFileB (index)); if (y.getNumItems() > 0) b.addSubMenu ("Your IRs", y); }
+        const bool hasB = proc.getSlotFileB (index) != File();
+        m.addSubMenu (hasB ? "Second IR (B): " + proc.getSlotFileB (index).getFileNameWithoutExtension() : "Blend a second IR (B)...", b);
+        if (hasB) m.addItem (9, "Remove the second IR (B)");
+    }
     SafePointer<SlotCard> safe (this);
-    m.showMenuAsync (PopupMenu::Options().withTargetComponent (&loadBtn), [safe, nam] (int r)
+    m.showMenuAsync (PopupMenu::Options().withTargetComponent (&loadBtn), [safe, nam, bStart] (int r)
     {
         if (safe == nullptr || r == 0) return;
+        if (r == 8) { safe->openFileChooser (true); return; }
+        if (r == 9) { safe->proc.clearSlotFileB (safe->index); return; }
+        if (bStart >= 0 && r - 100 >= bStart && isPositiveAndBelow (r - 100, safe->libraryFiles.size())) { safe->proc.loadSlotFileB (safe->index, safe->libraryFiles[r - 100]); return; }
         if (r == 1) safe->openFileChooser();
         else if (r == 2) URL ("https://github.com/davepomerlo/omnichain/releases/latest/download/OmniChain-Library.zip").launchInDefaultBrowser();
         else if (r == 20) safe->installLibraryFrom (safe->libraryZip);
@@ -650,20 +667,20 @@ void SlotCard::openImportChooser()
     });
 }
 
-void SlotCard::openFileChooser()
+void SlotCard::openFileChooser (bool second)
 {
     const bool nam = proc.getSlotType (index) == oc::FxNam;
     File start = proc.getSlotFile (index).getParentDirectory();
     if (! start.isDirectory()) start = proc.lastFileFolder;
     if (! start.isDirectory()) start = OmniChainProcessor::getContentFolder (nam);
-    chooser = std::make_unique<FileChooser> (nam ? "Load a NAM model" : "Load a cabinet impulse response", start,
+    chooser = std::make_unique<FileChooser> (nam ? "Load a NAM model" : (second ? "Second impulse response to blend (B)" : "Load a cabinet impulse response"), start,
                                              nam ? "*.nam" : "*.wav;*.aif;*.aiff;*.flac");
     SafePointer<SlotCard> safe (this);
-    chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles, [safe] (const FileChooser& fc)
+    chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles, [safe, second] (const FileChooser& fc)
     {
         if (safe == nullptr) return;
         const auto f = fc.getResult();
-        if (f.existsAsFile()) safe->proc.loadSlotFile (safe->index, f);
+        if (f.existsAsFile()) { if (second) safe->proc.loadSlotFileB (safe->index, f); else safe->proc.loadSlotFile (safe->index, f); }
     });
 }
 
@@ -887,6 +904,206 @@ void DelayBar::resized()
     twistBtn.setBounds (r.removeFromLeft (56));
     r.removeFromLeft (4);
     readout.setBounds (r);
+}
+
+// =====================================================================================
+static const char* const kBrowserTags[] = { "All", "Favourites", "Mine", "Clean", "Drive", "High gain", "Ambient", "Delay",
+                                            "Modulation", "Pitch", "Bass", "Lead", "Experimental", "Real amps", "Looper" };
+
+StringArray PresetBrowser::tagsFor (const String& name, const Array<int>& types, const StringArray& files, float ampGain)
+{
+    StringArray t;
+    auto has = [&] (std::initializer_list<int> l) { for (int x : l) if (types.contains (x)) return true; return false; };
+    auto cat = [&] (oc::Category c) { for (int x : types) if (oc::getInfo (x).category == c) return true; return false; };
+    const String n = name.toLowerCase();
+    const bool hiFile = files.joinIntoString ("|").containsIgnoreCase ("High Gain");
+    const bool driven = has ({ oc::FxOverdrive, oc::FxDistortion, oc::FxWavefolder }) || (types.contains (oc::FxAmp) && ampGain >= 35.0f)
+                        || types.contains (oc::FxNam) || n.contains ("crunch") || n.contains ("lead") || n.contains ("metal");
+    const bool high = types.contains (oc::FxDistortion) || hiFile || n.contains ("metal") || n.contains ("high gain") || n.contains ("djent") || n.contains ("5150");
+    if (! driven || n.contains ("clean")) t.add ("Clean");
+    if (driven) t.add ("Drive");
+    if (high) t.add ("High gain");
+    if (has ({ oc::FxReverb, oc::FxFreeze, oc::FxGranular, oc::FxGhostVerb, oc::FxDream, oc::FxMicroverse, oc::FxSwell })
+        || n.contains ("ambient") || n.contains ("shimmer") || n.contains ("pad") || n.contains ("cathedral") || n.contains ("bloom")) t.add ("Ambient");
+    if (has ({ oc::FxDelay, oc::FxSpiral, oc::FxChaos })) t.add ("Delay");
+    if (cat (oc::CatMod)) t.add ("Modulation");
+    if (cat (oc::CatPitch) || types.contains (oc::FxPrism)) t.add ("Pitch");
+    if (n.contains ("bass")) t.add ("Bass");
+    if (n.contains ("lead") || n.contains ("solo")) t.add ("Lead");
+    if (cat (oc::CatCreative)) t.add ("Experimental");
+    if (has ({ oc::FxNam, oc::FxCabIR })) t.add ("Real amps");
+    if (types.contains (oc::FxLooper)) t.add ("Looper");
+    return t;
+}
+
+PresetBrowser::PresetBrowser (OmniChainProcessor& p) : proc (p)
+{
+    search.setTextToShowWhenEmpty ("Search presets, effects or tags...", ocui::textDim);
+    search.setColour (TextEditor::backgroundColourId, ocui::bg0);
+    search.setColour (TextEditor::outlineColourId, ocui::track);
+    search.setFont (Font (15.0f));
+    search.onTextChange = [this] { applyFilter(); };
+    search.onEscapeKey = [this] { if (onClose) onClose(); };
+    addAndMakeVisible (search);
+    for (auto* t : kBrowserTags)
+    {
+        auto* b = tagButtons.add (new TextButton (t));
+        b->setClickingTogglesState (false);
+        b->setColour (TextButton::buttonOnColourId, Colour (0xff7c9cff));
+        b->onClick = [this, b] { activeTag = b->getButtonText(); applyFilter(); };
+        addAndMakeVisible (b);
+    }
+    closeBtn.onClick = [this] { if (onClose) onClose(); };
+    addAndMakeVisible (closeBtn);
+    list.setRowHeight (34);
+    list.setColour (ListBox::backgroundColourId, Colours::transparentBlack);
+    addAndMakeVisible (list);
+}
+
+void PresetBrowser::refresh()
+{
+    favourites.clear();
+    favourites.addLines (OmniChainProcessor::getGlobalSetting ("favourites"));
+    favourites.removeEmptyStrings();
+    all.clear();
+    const auto& f = getFactoryPresets();
+    for (int i = 0; i < (int) f.size(); ++i)
+    {
+        Entry e; e.name = f[(size_t) i].name; e.factoryIndex = i;
+        Array<int> types; StringArray files; StringArray chain; float ampGain = 0;
+        for (auto& ps : f[(size_t) i].slots)
+        {
+            if (ps.type == oc::FxNone) continue;
+            types.add (ps.type); chain.add (oc::getInfo (ps.type).shortName);
+            if (ps.file) files.add (ps.file);
+            if (ps.type == oc::FxAmp && ! ps.values.empty() && ! std::isnan (ps.values[0])) ampGain = ps.values[0];
+        }
+        e.chain = chain.joinIntoString ("  >  ");
+        e.tags = tagsFor (e.name, types, files, ampGain);
+        all.add (e);
+    }
+    auto user = OmniChainProcessor::getUserPresetFolder().findChildFiles (File::findFiles, false, "*.ocpreset");
+    user.sort();
+    for (auto& file : user)
+    {
+        Entry e; e.name = file.getFileNameWithoutExtension(); e.file = file;
+        Array<int> types; StringArray files; StringArray chain; float ampGain = 0;
+        if (auto x = XmlDocument::parse (file))
+        {
+            int type[oc::kNumSlots] = {}; float gain[oc::kNumSlots] = {};
+            for (auto* c : x->getChildIterator())
+            {
+                const auto id = c->getStringAttribute ("id");
+                if (id.length() > 2 && id[0] == 's' && id.endsWith ("_type")) { const int s = id.substring (1).getIntValue() - 1; if (isPositiveAndBelow (s, oc::kNumSlots)) type[s] = jlimit (0, oc::NumEffectTypes - 1, c->getIntAttribute ("value")); }
+                if (id.length() > 2 && id[0] == 's' && id.endsWith ("_p1"))   { const int s = id.substring (1).getIntValue() - 1; if (isPositiveAndBelow (s, oc::kNumSlots)) gain[s] = (float) c->getDoubleAttribute ("value"); }
+            }
+            for (int s = 0; s < oc::kNumSlots; ++s)
+            {
+                if (type[s] == oc::FxNone) continue;
+                types.add (type[s]); chain.add (oc::getInfo (type[s]).shortName);
+                if (type[s] == oc::FxAmp) ampGain = oc::paramToReal (oc::getInfo (oc::FxAmp).params[0], gain[s]);
+                const auto r = x->getStringAttribute ("res" + String (s + 1)); if (r.isNotEmpty()) files.add (r);
+            }
+        }
+        e.chain = chain.joinIntoString ("  >  ");
+        e.tags = tagsFor (e.name, types, files, ampGain);
+        e.tags.add ("Mine");
+        all.add (e);
+    }
+    applyFilter();
+}
+
+void PresetBrowser::applyFilter()
+{
+    for (auto* b : tagButtons) b->setToggleState (b->getButtonText() == activeTag, dontSendNotification);
+    const auto words = StringArray::fromTokens (search.getText().toLowerCase(), " ", "\"");
+    shown.clear();
+    for (auto& e : all)
+    {
+        if (activeTag == "Favourites" ? ! favourites.contains (e.name) : (activeTag != "All" && ! e.tags.contains (activeTag))) continue;
+        const String hay = (e.name + " " + e.chain + " " + e.tags.joinIntoString (" ")).toLowerCase();
+        bool ok = true;
+        for (auto& w : words) if (w.isNotEmpty() && ! hay.contains (w)) ok = false;
+        if (ok) shown.add (e);
+    }
+    list.updateContent();
+    for (int i = 0; i < shown.size(); ++i) if (shown.getReference (i).name == proc.currentPresetName) { list.selectRow (i, true, true); list.scrollToEnsureRowIsOnscreen (i); }
+    list.repaint();
+}
+
+void PresetBrowser::load (int row)
+{
+    if (! isPositiveAndBelow (row, shown.size())) return;
+    const auto& e = shown.getReference (row);
+    if (e.factoryIndex >= 0) proc.setCurrentProgram (e.factoryIndex); else proc.loadPresetFile (e.file);
+    proc.updateHostDisplay();
+    list.repaint();
+}
+
+void PresetBrowser::listBoxItemClicked (int row, const MouseEvent& m)
+{
+    if (! isPositiveAndBelow (row, shown.size())) return;
+    if (m.x < 34)                                          // the star: favourite on / off
+    {
+        const auto& n = shown.getReference (row).name;
+        if (favourites.contains (n)) favourites.removeString (n); else favourites.add (n);
+        OmniChainProcessor::setGlobalSetting ("favourites", favourites.joinIntoString ("\n"));
+        if (activeTag == "Favourites") applyFilter(); else list.repaintRow (row);
+        return;
+    }
+    load (row);
+}
+
+void PresetBrowser::listBoxItemDoubleClicked (int row, const MouseEvent& m) { if (m.x >= 34) { load (row); if (onClose) onClose(); } }
+
+void PresetBrowser::paintListBoxItem (int row, Graphics& g, int w, int h, bool selected)
+{
+    if (! isPositiveAndBelow (row, shown.size())) return;
+    const auto& e = shown.getReference (row);
+    const bool current = e.name == proc.currentPresetName;
+    if (selected || current) { g.setColour ((current ? Colour (0xff7c9cff) : ocui::text).withAlpha (current ? 0.22f : 0.08f)); g.fillRoundedRectangle (2.0f, 1.0f, (float) w - 4.0f, (float) h - 2.0f, 6.0f); }
+    const bool fav = favourites.contains (e.name);
+    Path star;                                                  // drawn, not a font glyph (not every font has a star)
+    star.addStar ({ 18.0f, (float) h * 0.5f }, 5, 3.6f, 8.5f, -MathConstants<float>::halfPi * 0.0f);
+    if (fav) { g.setColour (Colour (0xffffc94d)); g.fillPath (star); }
+    else     { g.setColour (ocui::textDim.withAlpha (0.6f)); g.strokePath (star, PathStrokeType (1.2f)); }
+    const int split = w * 2 / 5;
+    g.setColour (ocui::text);
+    g.setFont (Font (14.0f, Font::bold));
+    g.drawText (e.name, 38, 2, split - 44, h - 4, Justification::centredLeft, true);
+    g.setFont (Font (12.0f));
+    g.setColour (ocui::textDim);
+    g.drawText (e.chain, split, 2, w - split - 10, h / 2, Justification::centredLeft, true);
+    g.setColour (ocui::textDim.withAlpha (0.8f));
+    g.drawText (e.tags.joinIntoString ("  "), split, h / 2 - 1, w - split - 10, h / 2, Justification::centredLeft, true);
+}
+
+void PresetBrowser::paint (Graphics& g)
+{
+    g.setColour (ocui::bg0);
+    g.fillRoundedRectangle (getLocalBounds().toFloat(), 14.0f);
+    g.setColour (ocui::track);
+    g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (0.5f), 14.0f, 1.0f);
+    g.setColour (ocui::textDim);
+    g.setFont (Font (12.0f));
+    g.drawText (String (shown.size()) + " of " + String (all.size()) + " presets  |  click to load, double-click to load and close, click the star for favourites",
+                getLocalBounds().reduced (18, 10).removeFromBottom (18), Justification::centredLeft);
+}
+
+void PresetBrowser::resized()
+{
+    auto r = getLocalBounds().reduced (18, 14);
+    auto top = r.removeFromTop (32);
+    closeBtn.setBounds (top.removeFromRight (80));
+    top.removeFromRight (10);
+    search.setBounds (top);
+    r.removeFromTop (10);
+    auto tags = r.removeFromTop (26);
+    const int tw = tags.getWidth() / jmax (1, tagButtons.size());
+    for (auto* b : tagButtons) b->setBounds (tags.removeFromLeft (tw).reduced (2, 0));
+    r.removeFromTop (10);
+    r.removeFromBottom (24);
+    list.setBounds (r);
 }
 
 // =====================================================================================
@@ -1146,6 +1363,21 @@ OmniChainPanel::OmniChainPanel (OmniChainProcessor& p) : proc (p)
     addAndMakeVisible (presetBox);
     prevBtn.onClick = [this] { stepPreset (-1); };
     nextBtn.onClick = [this] { stepPreset (1); };
+    // undo / redo and A/B compare
+    for (auto* b : { &undoBtn, &redoBtn, &aBtn, &bBtn, &abCopyBtn, &browseBtn }) addAndMakeVisible (*b);
+    undoBtn.setTooltip ("Undo the last change (Ctrl+Z / Cmd+Z)");
+    redoBtn.setTooltip ("Redo (Ctrl+Shift+Z or Ctrl+Y)");
+    aBtn.setTooltip ("A/B compare: sound A");
+    bBtn.setTooltip ("A/B compare: sound B (starts as a copy of A - change it, then flip between them)");
+    abCopyBtn.setTooltip ("Copy the sound you hear now to the other A/B slot");
+    for (auto* b : { &aBtn, &bBtn }) { b->setClickingTogglesState (false); b->setColour (TextButton::buttonOnColourId, Colour (0xff7c9cff)); }
+    undoBtn.onClick = [this] { proc.undo(); };
+    redoBtn.onClick = [this] { proc.redo(); };
+    aBtn.onClick = [this] { proc.historyTick (true); proc.switchAB (0); };
+    bBtn.onClick = [this] { proc.historyTick (true); proc.switchAB (1); };
+    abCopyBtn.onClick = [this] { proc.copyABToOther(); };
+    setWantsKeyboardFocus (true);
+    addMouseListener (this, true);                       // any click in the window marks the next change as yours (undoable)
     enableMidiLearn (proc, prevBtn.onRightClick, "preset.prev");
     enableMidiLearn (proc, nextBtn.onRightClick, "preset.next");
     enableMidiLearn (proc, inKnob.slider.onRightClick, "g.in");
@@ -1190,6 +1422,10 @@ OmniChainPanel::OmniChainPanel (OmniChainProcessor& p) : proc (p)
         addAndMakeVisible (*standaloneBar);
     }
     addChildComponent (tunerOverlay);
+    addChildComponent (browser);
+    browser.onClose = [this] { browser.setVisible (false); };
+    browseBtn.setTooltip ("Browse presets: search, tags, favourites and your own");
+    browseBtn.onClick = [this] { if (browser.isVisible()) { browser.setVisible (false); return; } browser.refresh(); browser.setVisible (true); browser.toFront (true); };
     setSize (1220, proc.isStandalone() ? 836 : 790);
     startTimerHz (30);
 }
@@ -1396,8 +1632,26 @@ void OmniChainPanel::showScale (float sc)
     else sizeBox.setText ("Size " + String (pct) + "%", dontSendNotification);
 }
 
+bool OmniChainPanel::keyPressed (const KeyPress& k)
+{
+    userTouched = true;
+    const auto m = k.getModifiers();
+    if (m.isCommandDown() && (k.getKeyCode() == 'Z' || k.getKeyCode() == 'z')) { if (m.isShiftDown()) proc.redo(); else proc.undo(); return true; }
+    if (m.isCommandDown() && (k.getKeyCode() == 'Y' || k.getKeyCode() == 'y')) { proc.redo(); return true; }
+    return false;
+}
+
 void OmniChainPanel::timerCallback()
 {
+    // history: an edit becomes one undo step once it has settled (mouse released, ~0.3 s quiet)
+    if (++historyTicks >= 10)
+    {
+        historyTicks = 0;
+        if (! ModifierKeys::currentModifiers.isAnyMouseButtonDown()) { proc.historyTick (userTouched); userTouched = false; }
+        undoBtn.setEnabled (proc.canUndo()); redoBtn.setEnabled (proc.canRedo());
+        aBtn.setToggleState (proc.abActive == 0, dontSendNotification);
+        bBtn.setToggleState (proc.abActive == 1, dontSendNotification);
+    }
     // MIDI learn banner (standalone app and OmniChain MIDI)
     const auto& lt = proc.midiMap.learnTarget;
     if (lt.isNotEmpty() != learnBanner.isVisible() || (lt.isNotEmpty() && ! learnBanner.getText().contains (proc.describeMidiTarget (lt))))
@@ -1437,10 +1691,7 @@ void OmniChainPanel::paint (Graphics& g)
     // title
     g.setColour (ocui::text);
     g.setFont (Font (28.0f, Font::bold));
-    g.drawText ("OMNICHAIN", 20, 14, 260, 32, Justification::centredLeft);
-    g.setFont (Font (12.0f));
-    g.setColour (ocui::textDim);
-    g.drawText ("modular multi-fx  |  65 effects  |  NAM + IR library  |  0 samples latency", 22, 46, 360, 16, Justification::centredLeft);
+    g.drawText ("OMNICHAIN", 20, 10, 260, 32, Justification::centredLeft);
 
     // meters
     auto drawMeter = [&] (int x, float lvl, const char* lbl)
@@ -1500,6 +1751,16 @@ void OmniChainPanel::resized()
     inKnob.setBounds (knobsArea.removeFromLeft (70));
     mixKnob.setBounds (knobsArea.removeFromLeft (70));
     outKnob.setBounds (knobsArea.removeFromLeft (70));
+    {
+        // under the title: undo / redo, A/B compare, preset browser
+        Rectangle<int> row (20, 50, 340, 22);
+        undoBtn.setBounds (row.removeFromLeft (48)); row.removeFromLeft (4);
+        redoBtn.setBounds (row.removeFromLeft (48)); row.removeFromLeft (12);
+        aBtn.setBounds (row.removeFromLeft (26)); row.removeFromLeft (2);
+        bBtn.setBounds (row.removeFromLeft (26)); row.removeFromLeft (4);
+        abCopyBtn.setBounds (row.removeFromLeft (46)); row.removeFromLeft (12);
+        browseBtn.setBounds (row.removeFromLeft (70));
+    }
     auto pr = header.withSizeKeepingCentre (jmin (header.getWidth() - 10, 560), 30);
     sizeBox.setBounds (pr.removeFromRight (92)); pr.removeFromRight (6);
     loadBtn.setBounds (pr.removeFromRight (56)); pr.removeFromRight (6);
@@ -1512,6 +1773,7 @@ void OmniChainPanel::resized()
     area.removeFromBottom (26);
     area.reduce (16, 4);
     tunerOverlay.setBounds (area.reduced (60, 40));
+    browser.setBounds (area.reduced (40, 10));
     const int gapX = 22, gapY = 26;
     const int cw = (area.getWidth() - 3 * gapX) / 4, ch = (area.getHeight() - gapY) / 2;
     for (int i = 0; i < oc::kNumSlots; ++i)

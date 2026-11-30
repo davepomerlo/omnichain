@@ -640,6 +640,149 @@ int main (int argc, char** argv)
         if (OmniChainProcessor::getLibraryFolder() != OmniChainProcessor::getLibraryFolder()) {}
     }
 
+    // 17. v2.5: two IRs blended in one Cab IR Loader, with automatic alignment
+    {
+        OmniChainProcessor d; d.setPlayConfigDetails (2, 2, sr, bs); d.prepareToPlay (sr, bs);
+        const auto irA = OmniChainProcessor::getLibraryFolder().getChildFile ("IR/Guitar Cabs/British 4x12 - Green 25W/British 4x12 - Green 25W - Dynamic - Cap.wav");
+        CHECK (irA.existsAsFile(), "library IR for the dual-IR test");
+        // B = A arriving 37 samples later with its polarity flipped: blending without alignment comb-filters
+        const auto irB = File::getSpecialLocation (File::tempDirectory).getChildFile ("zz late flipped.wav");
+        {
+            std::unique_ptr<AudioFormatReader> r (WavAudioFormat().createReaderFor (irA.createInputStream().release(), true));
+            AudioBuffer<float> a ((int) r->numChannels, (int) r->lengthInSamples); r->read (&a, 0, a.getNumSamples(), 0, true, true);
+            AudioBuffer<float> b (a.getNumChannels(), a.getNumSamples() + 37); b.clear();
+            for (int c = 0; c < a.getNumChannels(); ++c) for (int i = 0; i < a.getNumSamples(); ++i) b.setSample (c, i + 37, -a.getSample (c, i));
+            irB.deleteFile();
+            std::unique_ptr<AudioFormatWriter> w (WavAudioFormat().createWriterFor (new FileOutputStream (irB), r->sampleRate, (unsigned) b.getNumChannels(), 24, {}, 0));
+            w->writeFromAudioSampleBuffer (b, 0, b.getNumSamples());
+        }
+        d.setSlotType (0, oc::FxCabIR, true);
+        CHECK (d.loadSlotFile (0, irA) && d.loadSlotFileB (0, irB), "load A and B");
+        int sev = 0; const auto txt = d.getSlotFileText (0, sev);
+        std::printf ("dual IR slot: %s\n", txt.toRawUTF8());
+        CHECK (txt.contains ("+") && txt.contains ("late flipped"), "slot shows both IRs");
+        auto setReal = [&] (int k, float v) { auto* p = d.param (0, "p" + String (k + 1)); p->setValueNotifyingHost (oc::paramToNorm (oc::getInfo (oc::FxCabIR).params[k], v)); };
+        auto rms = [&]
+        {
+            d.engine.service(); bool fin = true; runAudio (d, 30, bs, 2, sr, fin); d.engine.service();
+            AudioBuffer<float> b (2, bs); MidiBuffer mb; double e = 0; Random rr (5);
+            for (int k = 0; k < 120; ++k) { for (int c = 0; c < 2; ++c) for (int i = 0; i < bs; ++i) b.setSample (c, i, rr.nextFloat() * 0.4f - 0.2f); d.processBlock (b, mb);
+                                            if (k > 20) for (int i = 0; i < bs; ++i) e += b.getSample (0, i) * b.getSample (0, i); }
+            return std::sqrt (e / (100.0 * bs));
+        };
+        setReal (4, 0.0f);                       const double onlyA = rms();
+        setReal (4, 50.0f); setReal (5, 1.0f);   const double aligned = rms();
+        setReal (5, 0.0f);                       const double raw = rms();
+        std::printf ("A alone %.4f, 50/50 aligned %.4f, 50/50 not aligned %.4f\n", onlyA, aligned, raw);
+        CHECK (std::abs (20 * std::log10 (aligned / onlyA)) < 1.0, "aligned blend keeps the full sound");
+        CHECK (raw < aligned * 0.8, "without alignment the late, flipped IR cancels (shows Align works)");
+
+        // B travels with the slot and the project, and an effect patch keeps it
+        d.moveSlot (0, 3);
+        CHECK (d.getSlotFileB (3) == irB && d.getSlotFileB (0) == File(), "B moves with its slot");
+        MemoryBlock st; d.getStateInformation (st);
+        OmniChainProcessor e; e.setPlayConfigDetails (2, 2, sr, bs); e.prepareToPlay (sr, bs);
+        e.setStateInformation (st.getData(), (int) st.getSize());
+        CHECK (e.getSlotFileText (3, sev).contains ("late flipped"), "B restored with the project");
+        const auto patch = File::getSpecialLocation (File::tempDirectory).getChildFile ("zz dual.ocslot");
+        CHECK (e.saveSlotPatch (3, patch) && e.loadSlotPatch (5, patch) && e.getSlotFileB (5) == irB, "effect patch keeps B");
+        e.clearSlotFileB (5);
+        CHECK (e.getSlotFileB (5) == File() && ! e.getSlotFileText (5, sev).contains ("+"), "remove B");
+        patch.deleteFile(); irB.deleteFile();
+        for (int i = 0; i < d.getNumPrograms(); ++i) if (d.getProgramName (i).startsWith ("Library: Dual Cab")) d.setCurrentProgram (i);
+        bool foundDual = false; for (int sl = 0; sl < 8; ++sl) foundDual |= d.getSlotFileText (sl, sev).contains ("+");
+        CHECK (foundDual, "dual-cab factory preset loads both IRs");
+    }
+
+    // 18. v2.5: undo / redo and A/B compare
+    {
+        OmniChainProcessor u; u.setPlayConfigDetails (2, 2, sr, bs); u.prepareToPlay (sr, bs);
+        u.historyTick (true);
+        CHECK (! u.canUndo(), "fresh: nothing to undo");
+        u.setSlotType (0, oc::FxOverdrive, true); u.historyTick (true);
+        auto* drive = u.param (0, "p1");
+        drive->setValueNotifyingHost (0.9f); u.historyTick (true);
+        drive->setValueNotifyingHost (0.2f); u.historyTick (true);
+        u.undo();
+        CHECK (std::abs (drive->getValue() - 0.9f) < 1e-4f, "undo a knob move");
+        u.undo();
+        CHECK (std::abs (drive->getValue() - 0.9f) > 0.01f && u.getSlotType (0) == oc::FxOverdrive, "undo again");
+        u.redo(); u.redo();
+        CHECK (std::abs (drive->getValue() - 0.2f) < 1e-4f, "redo twice");
+        // effect and file changes undo too, and the file comes back
+        const auto ir = OmniChainProcessor::getLibraryFolder().getChildFile ("IR/Guitar Cabs/British 4x12 - Green 25W/British 4x12 - Green 25W - Dynamic - Cap.wav");
+        u.loadSlotFile (1, ir); u.historyTick (true);
+        u.setSlotType (1, oc::FxChorus, true); u.historyTick (true);
+        u.undo();
+        int sev = 0;
+        CHECK (u.getSlotType (1) == oc::FxCabIR && u.engine.getSlotResource (1) != nullptr && u.getSlotFileText (1, sev).contains ("Green"), "undo brings back an effect and its IR");
+        // automation (not a user edit) moves the baseline without adding steps
+        const int before = u.undoDepth();
+        drive->setValueNotifyingHost (0.55f); u.historyTick (false);
+        CHECK (u.undoDepth() == before, "automation doesn't become an undo step");
+        drive->setValueNotifyingHost (0.65f); u.historyTick (true);
+        CHECK (u.undoDepth() == before + 1, "but your next edit does");
+        u.undo();
+        CHECK (std::abs (drive->getValue() - 0.55f) < 1e-4f, "undo returns to the value before your edit");
+
+        // A/B
+        u.switchAB (0);
+        drive->setValueNotifyingHost (0.3f);
+        u.switchAB (1);                                         // B starts as a copy of A
+        CHECK (std::abs (drive->getValue() - 0.3f) < 1e-4f, "B starts as a copy of A");
+        drive->setValueNotifyingHost (0.8f); u.setSlotType (2, oc::FxReverb, true);
+        u.switchAB (0);
+        CHECK (std::abs (drive->getValue() - 0.3f) < 1e-4f && u.getSlotType (2) != oc::FxReverb, "back to A");
+        u.switchAB (1);
+        CHECK (std::abs (drive->getValue() - 0.8f) < 1e-4f && u.getSlotType (2) == oc::FxReverb, "B kept its changes");
+        MemoryBlock st; u.getStateInformation (st);
+        OmniChainProcessor v; v.setPlayConfigDetails (2, 2, sr, bs); v.prepareToPlay (sr, bs);
+        v.setStateInformation (st.getData(), (int) st.getSize());
+        CHECK (v.abActive == 1 && std::abs (v.param (0, "p1")->getValue() - 0.8f) < 1e-4f, "project reopens on B");
+        v.switchAB (0);
+        CHECK (std::abs (v.param (0, "p1")->getValue() - 0.3f) < 1e-4f, "A is saved in the project too");
+    }
+
+    // 19. v2.5: preset browser tags, and a picture of the browser and the new header
+    {
+        auto tagsOf = [] (const String& name) -> StringArray
+        {
+            for (auto& f : getFactoryPresets())
+                if (name == f.name)
+                {
+                    Array<int> types; StringArray files; float ampGain = 0;
+                    for (auto& ps : f.slots) { types.add (ps.type); if (ps.file) files.add (ps.file); if (ps.type == oc::FxAmp && ! ps.values.empty()) ampGain = ps.values[0]; }
+                    return PresetBrowser::tagsFor (name, types, files, ampGain);
+                }
+            return {};
+        };
+        const auto cath = tagsOf ("Echo: Crystal Cathedral"), metal = tagsOf ("Modern Metal Rhythm"), clean = tagsOf ("Clean Sparkle");
+        std::printf ("tags: Crystal Cathedral [%s] | Modern Metal Rhythm [%s] | Clean Sparkle [%s]\n",
+                     cath.joinIntoString (", ").toRawUTF8(), metal.joinIntoString (", ").toRawUTF8(), clean.joinIntoString (", ").toRawUTF8());
+        CHECK (cath.contains ("Ambient") && cath.contains ("Delay"), "ambient preset tagged");
+        CHECK (metal.contains ("High gain") && metal.contains ("Drive") && ! metal.contains ("Clean"), "metal preset tagged");
+        CHECK (clean.contains ("Clean") && ! clean.contains ("High gain"), "clean preset tagged");
+
+        OmniChainProcessor q; q.setPlayConfigDetails (2, 2, sr, bs); q.prepareToPlay (sr, bs);
+        for (int i = 0; i < q.getNumPrograms(); ++i) if (q.getProgramName (i) == "Echo: Crystal Cathedral") q.setCurrentProgram (i);
+        q.engine.service();
+        std::unique_ptr<AudioProcessorEditor> ed (q.createEditor());
+        ed->setVisible (true);
+        std::function<PresetBrowser* (Component*)> findB = [&] (Component* c) -> PresetBrowser*
+        {
+            if (auto* b = dynamic_cast<PresetBrowser*> (c)) return b;
+            for (auto* ch : c->getChildren()) if (auto* r = findB (ch)) return r;
+            return nullptr;
+        };
+        auto* br = findB (ed.get());
+        CHECK (br != nullptr, "browser exists");
+        if (br != nullptr) { br->refresh(); br->setVisible (true); br->toFront (false); }
+        MessageManager::getInstance()->runDispatchLoopUntil (150);
+        auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
+        { File f (outDir + "/omnichain_v25_browser.png"); f.deleteFile(); FileOutputStream os (f); PNGImageFormat().writeImageToStream (img, os); }
+        std::printf ("wrote %s/omnichain_v25_browser.png\n", outDir.toRawUTF8());
+    }
+
     std::printf ("\n%s (%d failures)\n", failures ? "FAILED" : "ALL HOST TESTS OK", failures);
     return failures ? 1 : 0;
 }

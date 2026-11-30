@@ -80,6 +80,25 @@ cp -r OmniChain.vst3 ~/.vst3/ && cp -r OmniChain.lv2 ~/.lv2/ && cp OmniChain.cla
 The standalone app (`OmniChain.exe` / `OmniChain.app` / `OmniChain`) lets you plug your guitar interface in and play with no DAW needed.
 Set the audio device under *Options → Audio/MIDI settings*.
 
+## New in 2.5
+
+* **Undo / Redo** (buttons under the title, or Ctrl+Z / Ctrl+Shift+Z; Cmd on a Mac). Every change you make is a step:
+  knobs, effects, moving slots, loading files or presets. Up to 100 steps. DAW automation doesn't fill up the history.
+* **A/B compare.** Click **B** to make a copy of the sound you're on, change it, then flip between **A** and **B**.
+  **Copy** puts the sound you hear into the other slot. Both are saved with your project.
+* **Preset browser** (**Browse**): search by name, effect or tag, filter by **Clean, Drive, High gain, Ambient, Delay,
+  Modulation, Pitch, Bass, Lead, Experimental, Real amps, Looper**, see each preset's chain at a glance, and star your
+  **Favourites**. Your own presets are under **Mine**. Click to load, double-click to load and close.
+* **Two cab IRs in one slot.** In a Cab IR Loader, **Load > Blend a second IR (B)**. The **A / B** knob blends them and
+  **Align B** (on by default) lines up the second IR's timing and polarity with the first, so two mics or cabinets add
+  up instead of cancelling. Two new factory presets show it off: *Library: Dual Cab* and *Library: Dual Mic*.
+* **Sound quality** (**More > Sound quality**): *Eco* for big live rigs, *High*, *Ultra* for the cleanest drives and amps,
+  and *Auto* (the default): High while you play, Ultra when your DAW renders. Distortion now runs at 8x oversampling.
+* **Tougher under the hood.** Every build now runs Tracktion's *pluginval* at its strictest level, plays every preset
+  at 44.1 to 192 kHz with odd buffer sizes, runs 12 instances at once, and throws 130+ damaged files at the loaders.
+  It found and fixed: project restore not always resetting a slot's on/off switch, the selected preset number not being
+  saved, and a crash when a damaged .nam file has too few weights.
+
 ## New in 2.4
 
 * **MIDI footswitches and expression pedals in the OmniChain app.** Plug in any MIDI foot controller (or a MIDI keyboard

@@ -77,6 +77,9 @@ public:
     bool loadSlotFile (int slot, const juce::File& f);          // sets the slot type if needed
     void stepSlotFile (int slot, int delta);                    // next / previous file in the same folder
     juce::File getSlotFile (int slot) const;
+    juce::File getSlotFileB (int slot) const;                   // Cab IR Loader: second IR blended with the first
+    bool loadSlotFileB (int slot, const juce::File& f);
+    void clearSlotFileB (int slot);
     juce::String getSlotFileText (int slot, int& severity);     // severity: 0 ok, 1 warning, 2 error
     static juce::File getContentFolder (bool nam);
     static juce::File getLibraryFolder();                       // factory NAM captures + IRs ({} if not installed)
@@ -123,6 +126,20 @@ public:
     void setTwist (int slot, bool on) { engine.sendCommand (slot, on ? 1 : 2); }
     bool getTrails() const { return engine.trails.load(); }
     void setTrails (bool on);                    // delays / reverbs keep ringing after bypass
+
+    // ---- undo / redo and A/B compare: snapshots of the whole sound (knobs, effects, files) ----
+    juce::ValueTree captureSound();
+    void applySound (const juce::ValueTree& snapshot);
+    void historyTick (bool userEdit = true);     // message thread: records a step once an edit has settled
+    bool canUndo() const { return ! undoStack.empty(); }
+    bool canRedo() const { return ! redoStack.empty(); }
+    int undoDepth() const { return (int) undoStack.size(); }
+    void undo();
+    void redo();
+    int abActive = 0;                            // 0 = A, 1 = B
+    void switchAB (int which);
+    void copyABToOther();
+    bool abHasOther() const { return abSlots[1 - abActive].isValid(); }
     std::atomic<bool> metronomeOn { false };
     std::atomic<float> metronomeVol { 0.5f };
     std::atomic<bool> tunerOn { false };
@@ -144,6 +161,7 @@ private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
     void setParamValue (juce::RangedAudioParameter* p, float normalised);
     void setSlotPath (int slot, const juce::String& path);
+    void setSlotPathB (int slot, const juce::String& path);
     void migrateOldState (int fromVersion);
     void syncParametersFromState();
     void migrateSlot (int slot, int fromVersion);
@@ -152,6 +170,10 @@ private:
     std::shared_ptr<const oc::Resource> loadIr (const juce::File& f, juce::String& error);
     juce::String slotError[oc::kNumSlots];
     juce::Array<double> tapTimes[oc::kNumSlots], tempoTaps;
+    std::vector<juce::ValueTree> undoStack, redoStack;
+    juce::ValueTree committed; juce::String committedSig;
+    juce::ValueTree abSlots[2];
+    static juce::String soundSignature (const juce::ValueTree& t);
     bool twistLatched[oc::kNumSlots] = {};
     void runMidiAction (const MidiBinding& b, float value, bool press, bool down, double timeMs);
     struct MidiTimer : juce::Timer { OmniChainProcessor& p; explicit MidiTimer (OmniChainProcessor& o) : p (o) {} void timerCallback() override { p.handleMidiEvents(); } };

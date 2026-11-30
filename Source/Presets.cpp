@@ -337,6 +337,20 @@ const std::vector<PresetDef>& getFactoryPresets()
             { FxDelay, 18, 0, { 340, 0, 25, 4000, 1, 15, 40, 0 } },
             { FxReverb, 15, 0, { 40, 1.5f, 50, 10, 20, 0, 120, 100 } } } },
 
+        // ---- v2.5: two IRs blended in one Cab IR Loader (A / B knob, Align B = Auto) ----
+        { "Library: Dual Cab - JCM2000, 4x12 + Open 2x12", {
+            { FxNam, 100, 0, { 0, 0, 0, 0, 0, 1, -70 }, false, "NAM/Amps - Crunch/JCM2000 - Crunch (Tim R).nam" },
+            { FxCabIR, 100, 0, { 80, 18000, 250, 0, 40, 1 }, false, "IR/Guitar Cabs/British 4x12 - Green 25W/British 4x12 - Green 25W - Dynamic - Cap Edge.wav",
+              "IR/Guitar Cabs/American 2x12 Open Back/American 2x12 Open Back - Ribbon.wav" },
+            { FxReverb, 15, 0, { 40, 1.5f, 50, 10, 20, 0, 120, 100 } } } },
+
+        { "Library: Dual Mic - 5150 Lead, Dynamic + Ribbon", {
+            { FxGate, 100, 0, { -55, 1, 40, 100, -80, 4 } },
+            { FxNam, 100, 0, { 0, 0, 0, 0, 0, 1, -70 }, false, "NAM/Amps - High Gain/5150 Block Letter - Boosted (Helga B).nam" },
+            { FxCabIR, 100, 0, { 90, 12000, 250, 0, 35, 1 }, false, "IR/Guitar Cabs/British 4x12 - V-Type 60W/British 4x12 - V-Type 60W - Dynamic - Cap.wav",
+              "IR/Guitar Cabs/British 4x12 - V-Type 60W/British 4x12 - V-Type 60W - Ribbon.wav" },
+            { FxDelay, 15, 0, { D, 8, 25, 5000, 1, 15, 50, 20 } } } },
+
         { "Library: 5150 Rhythm + V-Type 4x12", {
             { FxGate, 100, 0, { -52, 0.5f, 30, 60, -80, 6, 120 } },
             { FxNam, 100, 0, { 0, 0, 0, 0, 0, 1, -62 }, false, "NAM/Amps - High Gain/5150 Block Letter - Boosted (Helga B).nam" },

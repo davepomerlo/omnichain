@@ -1624,49 +1624,115 @@ struct ImagerFx final : Effect
 // =====================================================================================
 struct CabIrFx final : Effect
 {
-    PartitionedConvolver conv; Biquad lc, hc; bool loaded = false, useLc = false, useHc = false;
-    float lastLc = -1, lastHc = -1;
-    void prepare (double s, int b) override
+    PartitionedConvolver conv, convB, convBRaw; Biquad lc, hc; bool loaded = false, hasB = false, useLc = false, useHc = false;
+    float lastLc = -1, lastHc = -1; int alignedNow = 1;
+    std::vector<float> bL, bR;
+    std::vector<float> hb0[2], hbAligned[2];              // B as resampled, and lined up with A
+    std::vector<float> ha0;                               // A (left) for alignment
+    Smooth blend;
+
+    // resample one IR to the session rate and give it the same energy as every other IR
+    bool build (const std::vector<float>* const src[2], double srcRate, std::vector<float> h[2])
     {
-        Effect::prepare (s, b);
-        loaded = false; lastLc = lastHc = -1;
-        auto ir = std::dynamic_pointer_cast<const IrResource> (resource);
-        if (ir == nullptr || ir->ch[0].empty()) return;
-        const double srcRate = ir->sampleRate > 0 ? ir->sampleRate : sr;
+        if (src[0]->empty()) return false;
+        srcRate = srcRate > 0 ? srcRate : sr;
         const double ratio = sr / srcRate;
-        const int inLen = (int) std::min<double> ((double) ir->ch[0].size(), srcRate * 2.0);
+        const int inLen = (int) std::min<double> ((double) src[0]->size(), srcRate * 2.0);
         const int outLen = std::max (1, (int) std::floor ((double) inLen * ratio));
-        std::vector<float> h[2];
         for (int c = 0; c < 2; ++c)
         {
-            const auto& src = (c == 1 && ! ir->ch[1].empty()) ? ir->ch[1] : ir->ch[0];
+            const auto& s0 = (c == 1 && ! src[1]->empty()) ? *src[1] : *src[0];
+            const int len = std::min (inLen, (int) s0.size());
             h[c].resize ((size_t) outLen);
             for (int i = 0; i < outLen; ++i)
             {
                 const double pos = (double) i / ratio;
                 const int i0 = (int) pos; const float fr = (float) (pos - i0);
-                const float a = i0 < inLen ? src[(size_t) i0] : 0.0f, bb = i0 + 1 < inLen ? src[(size_t) i0 + 1] : 0.0f;
+                const float a = i0 < len ? s0[(size_t) i0] : 0.0f, bb = i0 + 1 < len ? s0[(size_t) i0 + 1] : 0.0f;
                 h[c][(size_t) i] = a + fr * (bb - a);
             }
         }
         double e0 = 0, e1 = 0;
         for (int i = 0; i < outLen; ++i) { e0 += (double) h[0][(size_t) i] * h[0][(size_t) i]; e1 += (double) h[1][(size_t) i] * h[1][(size_t) i]; }
         const double e = std::max (e0, e1);
-        if (e <= 1.0e-12) return;
+        if (e <= 1.0e-12) return false;
         const float g = (float) (0.5 / std::sqrt (e));
-        for (auto& ch : h) for (auto& x : ch) x *= g;
-        conv.setup (h[0].data(), h[1].data(), outLen);
+        for (int c = 0; c < 2; ++c) for (auto& x : h[c]) x *= g;
+        return true;
+    }
+
+    // Line B up with A: first by onset, then by the cross-correlation peak nearby (which also fixes polarity),
+    // so blending two cabinets or mics doesn't comb-filter.
+    void alignB (bool on)
+    {
+        for (int c = 0; c < 2; ++c) hbAligned[c] = hb0[c];
+        if (! on || ha0.empty() || hb0[0].empty()) return;
+        auto onset = [] (const std::vector<float>& h) { float pk = 0; for (float x : h) pk = std::max (pk, std::fabs (x)); for (size_t i = 0; i < h.size(); ++i) if (std::fabs (h[i]) > 0.2f * pk) return (int) i; return 0; };
+        const int oa = onset (ha0), ob = onset (hb0[0]);
+        const int W = std::min<int> (2048, (int) std::min (ha0.size(), hb0[0].size()));
+        int bestLag = 0; double best = 0;
+        for (int lag = -48; lag <= 48; ++lag)
+        {
+            const int shift = ob - oa + lag;                     // B sample index = A index + shift
+            double acc = 0;
+            for (int i = 0; i < W; ++i) { const int j = i + shift; if (j >= 0 && j < (int) hb0[0].size()) acc += (double) ha0[(size_t) i] * hb0[0][(size_t) j]; }
+            if (std::fabs (acc) > std::fabs (best)) { best = acc; bestLag = lag; }
+        }
+        const int shift = ob - oa + bestLag;
+        const float pol = best < 0 ? -1.0f : 1.0f;
+        for (int c = 0; c < 2; ++c)
+        {
+            std::vector<float> out (hb0[c].size(), 0.0f);
+            for (size_t i = 0; i < out.size(); ++i) { const long j = (long) i + shift; if (j >= 0 && j < (long) hb0[c].size()) out[i] = pol * hb0[c][(size_t) j]; }
+            hbAligned[c] = std::move (out);
+        }
+    }
+
+    void prepare (double s, int b) override
+    {
+        Effect::prepare (s, b);
+        loaded = hasB = false; lastLc = lastHc = -1; alignedNow = 1;
+        auto ir = std::dynamic_pointer_cast<const IrResource> (resource);
+        if (ir == nullptr || ir->ch[0].empty()) return;
+        std::vector<float> h[2];
+        const std::vector<float>* srcA[2] = { &ir->ch[0], &ir->ch[1] };
+        if (! build (srcA, ir->sampleRate, h)) return;
+        ha0 = h[0];
+        conv.setup (h[0].data(), h[1].data(), (int) h[0].size());
         loaded = true;
+        const std::vector<float>* srcB[2] = { &ir->chB[0], &ir->chB[1] };
+        if (! ir->chB[0].empty() && build (srcB, ir->sampleRateB, hb0))
+        {
+            alignB (true);                                         // both versions are ready, so switching Align is instant
+            convB.setup (hbAligned[0].data(), hbAligned[1].data(), (int) hbAligned[0].size());
+            convBRaw.setup (hb0[0].data(), hb0[1].data(), (int) hb0[0].size());
+            hasB = true;
+            bL.assign ((size_t) b, 0.0f); bR.assign ((size_t) b, 0.0f);
+        }
+        blend.setTime (30.0f, sr); blend.reset (0.5f);
         reset();
     }
-    void reset() override { if (loaded) conv.reset(); lc.reset(); hc.reset(); }
+    void reset() override { if (loaded) conv.reset(); if (hasB) { convB.reset(); convBRaw.reset(); } lc.reset(); hc.reset(); }
     void process (float* L, float* R, int n, const float* v, const Context&) override
     {
         if (! loaded) { meter = 0; return; }
         if (v[0] != lastLc) { lastLc = v[0]; useLc = v[0] > 20.5f; if (useLc) lc.set (Biquad::HP, v[0], 0.707f, 0, sr); }
         if (v[1] != lastHc) { lastHc = v[1]; useHc = v[1] < 19600.0f; if (useHc) hc.set (Biquad::LP, v[1], 0.707f, 0, sr); }
-        conv.setActiveLength ((int) (v[2] * 0.001f * float (sr)));
-        conv.process (L, R, n);
+        const int active = (int) (v[2] * 0.001f * float (sr));
+        conv.setActiveLength (active);
+        if (hasB && n <= (int) bL.size())
+        {
+            const int alignWanted = v[5] > 0.5f ? 1 : 0;
+            auto& cb = alignWanted ? convB : convBRaw;
+            if (alignWanted != alignedNow) { cb.reset(); alignedNow = alignWanted; }
+            cb.setActiveLength (active);
+            std::copy (L, L + n, bL.begin()); std::copy (R, R + n, bR.begin());
+            conv.process (L, R, n);
+            cb.process (bL.data(), bR.data(), n);
+            blend.tgt = clampf (v[4] * 0.01f, 0.0f, 1.0f);
+            for (int i = 0; i < n; ++i) { const float b = blend.next(); L[i] += b * (bL[(size_t) i] - L[i]); R[i] += b * (bR[(size_t) i] - R[i]); }
+        }
+        else conv.process (L, R, n);
         const float g = dbToGain (v[3]);
         float* ch[2] = { L, R };
         for (int c = 0; c < 2; ++c)

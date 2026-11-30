@@ -170,7 +170,7 @@ jobs:
           esac
           curl -fsSL -o pv.zip "https://github.com/Tracktion/pluginval/releases/download/v1.0.4/$Z"
           unzip -oq pv.zip
-          for seed in 0x0C1 0x2B7; do
+          for seed in 193 695; do
             eval $RUN "$PV" --strictness-level 10 --validate-in-process --random-seed $seed --timeout-ms 1200000 build/OmniChain_artefacts/Release/VST3/OmniChain.vst3
           done
 

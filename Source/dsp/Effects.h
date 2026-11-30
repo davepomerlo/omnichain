@@ -116,6 +116,10 @@ struct Resource
 struct IrResource final : Resource
 {
     std::vector<float> ch[2];    // ch[1] empty for mono IRs
+    // optional second IR to blend with (Cab IR Loader "B"): empty when not used
+    std::vector<float> chB[2];
+    double sampleRateB = 0.0;
+    std::string nameB;
 };
 
 inline bool typeUsesResource (int t) { return t == FxCabIR || t == FxNam; }

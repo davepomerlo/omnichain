@@ -233,6 +233,16 @@ void OmniChainProcessor::getStateInformation (MemoryBlock& destData)
     state.setProperty ("trails", engine.trails.load(), nullptr);
     state.setProperty ("program", currentProgram, nullptr);
     state.setProperty ("quality", quality.load(), nullptr);
+    // the other A/B compare slot travels with the project (the active one is simply the current sound)
+    for (int k = 0; k < 2; ++k)
+        if (k != abActive && abSlots[k].isValid())
+        {
+            ValueTree ab ("ABSlot");
+            ab.setProperty ("ab", k, nullptr);
+            ab.appendChild (abSlots[k].createCopy(), nullptr);
+            state.appendChild (ab, nullptr);
+        }
+    state.setProperty ("abActive", abActive, nullptr);
     if (auto xml = state.createXml()) copyXmlToBinary (*xml, destData);
 }
 
@@ -248,6 +258,17 @@ void OmniChainProcessor::setStateInformation (const void* data, int sizeInBytes)
             metronomeVol = (float) (double) apvts.state.getProperty ("metronomeVol", 0.5);
             engine.trails = (bool) apvts.state.getProperty ("trails", true);
             quality = jlimit (0, 3, (int) apvts.state.getProperty ("quality", 3));
+            abActive = jlimit (0, 1, (int) apvts.state.getProperty ("abActive", 0));
+            abSlots[0] = abSlots[1] = ValueTree();
+            for (int i = apvts.state.getNumChildren(); --i >= 0;)
+            {
+                auto c = apvts.state.getChild (i);
+                if (! c.hasType ("ABSlot")) continue;
+                const int k = jlimit (0, 1, (int) c.getProperty ("ab"));
+                if (auto snd = c.getChildWithName ("Sound"); snd.isValid() && k != abActive) abSlots[k] = snd.createCopy();
+                apvts.state.removeChild (i, nullptr);
+            }
+            undoStack.clear(); redoStack.clear(); committed = ValueTree();
             currentProgram = jlimit (0, jmax (0, getNumPrograms() - 1), (int) apvts.state.getProperty ("program", 0));   // the host's program number
             migrateOldState ((int) apvts.state.getProperty ("formatVersion", 1));
             reloadResourcesFromState();
@@ -370,6 +391,104 @@ bool OmniChainProcessor::setDelayFromText (int slot, const String& text)
     return true;
 }
 
+// ------------------------------------------------------------------ undo / redo, A/B
+ValueTree OmniChainProcessor::captureSound()
+{
+    const auto st = apvts.copyState();                     // flushes knob values into the tree first
+    ValueTree t ("Sound");
+    for (int i = 0; i < st.getNumChildren(); ++i)
+    {
+        const auto c = st.getChild (i);
+        if (c.hasProperty ("id") && c.hasProperty ("value")) t.appendChild (c.createCopy(), nullptr);
+    }
+    for (int s = 0; s < oc::kNumSlots; ++s)
+    {
+        t.setProperty ("res" + String (s + 1), getSlotFile (s).getFullPathName(), nullptr);
+        t.setProperty ("res" + String (s + 1) + "b", getSlotFileB (s).getFullPathName(), nullptr);
+    }
+    return t;
+}
+
+String OmniChainProcessor::soundSignature (const ValueTree& t)
+{
+    String sig;
+    for (int i = 0; i < t.getNumChildren(); ++i) { const auto c = t.getChild (i); sig << c.getProperty ("id").toString() << '=' << String ((double) c.getProperty ("value"), 4) << ';'; }
+    for (int s = 0; s < oc::kNumSlots; ++s) sig << t.getProperty ("res" + String (s + 1)).toString() << '|' << t.getProperty ("res" + String (s + 1) + "b").toString() << ';';
+    return sig;
+}
+
+// Put a snapshot back. Only slots whose effect or files changed reload their files (NAM captures take a moment).
+void OmniChainProcessor::applySound (const ValueTree& t)
+{
+    if (! t.isValid()) return;
+    int oldType[oc::kNumSlots]; String oldA[oc::kNumSlots], oldB[oc::kNumSlots];
+    for (int s = 0; s < oc::kNumSlots; ++s) { oldType[s] = getSlotType (s); oldA[s] = getSlotFile (s).getFullPathName(); oldB[s] = getSlotFileB (s).getFullPathName(); }
+    for (int i = 0; i < t.getNumChildren(); ++i)
+    {
+        const auto c = t.getChild (i);
+        if (auto* p = apvts.getParameter (c.getProperty ("id").toString())) setParamValue (p, p->convertTo0to1 ((float) c.getProperty ("value")));
+    }
+    for (int s = 0; s < oc::kNumSlots; ++s)
+    {
+        const String a = t.getProperty ("res" + String (s + 1)).toString(), b = t.getProperty ("res" + String (s + 1) + "b").toString();
+        const int type = getSlotType (s);
+        setSlotPath (s, a); setSlotPathB (s, b);
+        if (! oc::typeUsesResource (type)) { if (oc::typeUsesResource (oldType[s])) engine.setSlotResource (s, nullptr); slotError[s].clear(); continue; }
+        if (type == oldType[s] && a == oldA[s] && b == oldB[s]) continue;
+        if (a.isEmpty()) { engine.setSlotResource (s, nullptr); slotError[s].clear(); }
+        else if (! loadSlotFile (s, resolveLibraryFile (File (a)))) { engine.setSlotResource (s, nullptr); setSlotPath (s, a); }
+    }
+}
+
+// userEdit = the change came from someone using the window; other changes (automation, MIDI) only move the baseline
+void OmniChainProcessor::historyTick (bool userEdit)
+{
+    auto now = captureSound();
+    const auto sig = soundSignature (now);
+    if (! committed.isValid()) { committed = now; committedSig = sig; return; }
+    if (sig == committedSig) return;
+    if (! userEdit) { committed = now; committedSig = sig; return; }
+    undoStack.push_back (committed);
+    if (undoStack.size() > 100) undoStack.erase (undoStack.begin());
+    redoStack.clear();
+    committed = now; committedSig = sig;
+}
+
+void OmniChainProcessor::undo()
+{
+    historyTick (true);
+    if (undoStack.empty()) return;
+    redoStack.push_back (committed);
+    committed = undoStack.back(); undoStack.pop_back();
+    applySound (committed);
+    committedSig = soundSignature (captureSound());
+}
+
+void OmniChainProcessor::redo()
+{
+    historyTick (true);
+    if (redoStack.empty()) return;
+    undoStack.push_back (committed);
+    committed = redoStack.back(); redoStack.pop_back();
+    applySound (committed);
+    committedSig = soundSignature (captureSound());
+}
+
+void OmniChainProcessor::switchAB (int which)
+{
+    which = jlimit (0, 1, which);
+    if (which == abActive) return;
+    abSlots[abActive] = captureSound();
+    if (! abSlots[which].isValid()) abSlots[which] = abSlots[abActive].createCopy();   // B starts as a copy of A
+    applySound (abSlots[which]);
+    abActive = which;
+}
+
+void OmniChainProcessor::copyABToOther()
+{
+    abSlots[1 - abActive] = captureSound();
+}
+
 void OmniChainProcessor::setTrails (bool on)
 {
     engine.trails = on;
@@ -423,10 +542,10 @@ void OmniChainProcessor::moveSlot (int from, int to)
     const auto item = v[(size_t) from];
     v.erase (v.begin() + from);
     v.insert (v.begin() + to, item);
-    StringArray paths, errs;
-    for (int s = 0; s < oc::kNumSlots; ++s) { paths.add (getSlotFile (s).getFullPathName()); errs.add (slotError[s]); }
-    paths.move (from, to); errs.move (from, to);
-    for (int s = 0; s < oc::kNumSlots; ++s) { setSlotPath (s, paths[s]); slotError[s] = errs[s]; }
+    StringArray paths, pathsB, errs;
+    for (int s = 0; s < oc::kNumSlots; ++s) { paths.add (getSlotFile (s).getFullPathName()); pathsB.add (getSlotFileB (s).getFullPathName()); errs.add (slotError[s]); }
+    paths.move (from, to); pathsB.move (from, to); errs.move (from, to);
+    for (int s = 0; s < oc::kNumSlots; ++s) { setSlotPath (s, paths[s]); setSlotPathB (s, pathsB[s]); slotError[s] = errs[s]; }
     for (int s = 0; s < oc::kNumSlots; ++s)
         for (int j = 0; j < kNumSlotParamIds; ++j) setParamValue (param (s, kSlotParamIds[j]), v[(size_t) s][(size_t) j]);
 }
@@ -436,6 +555,7 @@ void OmniChainProcessor::copySlot (int from, int to)
     if (from == to) return;
     engine.setSlotResource (to, engine.getSlotResource (from));
     setSlotPath (to, getSlotFile (from).getFullPathName());
+    setSlotPathB (to, getSlotFileB (from).getFullPathName());
     slotError[to] = slotError[from];
     for (int j = 0; j < kNumSlotParamIds; ++j)
         setParamValue (param (to, kSlotParamIds[j]), param (from, kSlotParamIds[j])->getValue());
@@ -460,6 +580,7 @@ void OmniChainProcessor::applyPreset (const PresetDef& p)
             {
                 const auto lib = getLibraryFolder();
                 const auto f = lib.getChildFile (String::fromUTF8 (ps.file));
+                if (ps.fileB != nullptr && lib.isDirectory()) setSlotPathB (s, lib.getChildFile (String::fromUTF8 (ps.fileB)).getFullPathName());
                 if (lib.isDirectory() && f.existsAsFile()) loadSlotFile (s, f);
                 else slotError[s] = "Needs the OmniChain Library: " + String::fromUTF8 (ps.file).fromLastOccurrenceOf ("/", false, false);
             }
@@ -504,7 +625,11 @@ bool OmniChainProcessor::loadPresetFile (const File& f)
         if (auto* p = apvts.getParameter (c.getProperty ("id").toString()))
             setParamValue (p, p->convertTo0to1 ((float) c.getProperty ("value")));
     }
-    for (int s = 0; s < oc::kNumSlots; ++s) setSlotPath (s, tree.getProperty ("res" + String (s + 1)).toString());
+    for (int s = 0; s < oc::kNumSlots; ++s)
+    {
+        setSlotPath (s, tree.getProperty ("res" + String (s + 1)).toString());
+        setSlotPathB (s, tree.getProperty ("res" + String (s + 1) + "b").toString());
+    }
     migrateOldState ((int) tree.getProperty ("formatVersion", 1));
     reloadResourcesFromState();
     currentPresetName = f.getFileNameWithoutExtension();
@@ -518,6 +643,17 @@ void OmniChainProcessor::setSlotPath (int slot, const String& path)
     apvts.state.setProperty ("res" + String (slot + 1), path, nullptr);
 }
 
+void OmniChainProcessor::setSlotPathB (int slot, const String& path)
+{
+    apvts.state.setProperty ("res" + String (slot + 1) + "b", path, nullptr);
+}
+
+File OmniChainProcessor::getSlotFileB (int slot) const
+{
+    const auto p = apvts.state.getProperty ("res" + String (slot + 1) + "b").toString();
+    return p.isEmpty() ? File() : File (p);
+}
+
 File OmniChainProcessor::getSlotFile (int slot) const
 {
     const auto p = apvts.state.getProperty ("res" + String (slot + 1)).toString();
@@ -528,6 +664,7 @@ void OmniChainProcessor::clearSlotResource (int slot)
 {
     engine.setSlotResource (slot, nullptr);
     setSlotPath (slot, {});
+    setSlotPathB (slot, {});
     slotError[slot].clear();
 }
 
@@ -729,7 +866,22 @@ bool OmniChainProcessor::loadSlotFile (int slot, const File& f)
         auto r = oc::loadNamFile (f.getFullPathName().toStdString(), getNamLight());
         res = r.resource; err = String (r.error);
     }
-    else res = loadIr (f, err);
+    else
+    {
+        res = loadIr (f, err);
+        // a second IR to blend with (B) stays with the slot while A changes
+        const auto fb = resolveLibraryFile (getSlotFileB (slot));
+        if (res != nullptr && getSlotType (slot) == oc::FxCabIR && fb.existsAsFile())
+        {
+            String errB;
+            if (auto b = std::dynamic_pointer_cast<const oc::IrResource> (loadIr (fb, errB)))
+            {
+                auto both = std::make_shared<oc::IrResource> (*std::static_pointer_cast<const oc::IrResource> (res));
+                both->chB[0] = b->ch[0]; both->chB[1] = b->ch[1]; both->sampleRateB = b->sampleRate; both->nameB = b->name;
+                res = both;
+            }
+        }
+    }
     if (res == nullptr) { slotError[slot] = err; return false; }
 
     const int type = nam ? oc::FxNam : oc::FxCabIR;
@@ -739,6 +891,25 @@ bool OmniChainProcessor::loadSlotFile (int slot, const File& f)
     slotError[slot].clear();
     lastFileFolder = f.getParentDirectory();
     return true;
+}
+
+// Blend a second IR (B) into a Cab IR slot; with no A loaded yet it becomes A.
+bool OmniChainProcessor::loadSlotFileB (int slot, const File& f)
+{
+    if (! isIrFile (f)) { slotError[slot] = "The second IR must be a .wav, .aif or .flac file."; return false; }
+    const auto a = getSlotFile (slot);
+    if (getSlotType (slot) != oc::FxCabIR || engine.getSlotResource (slot) == nullptr || a == File()) return loadSlotFile (slot, f);
+    const auto keep = getSlotFileB (slot);
+    setSlotPathB (slot, f.getFullPathName());
+    if (! loadSlotFile (slot, resolveLibraryFile (a))) { setSlotPathB (slot, keep.getFullPathName()); return false; }
+    return true;
+}
+
+void OmniChainProcessor::clearSlotFileB (int slot)
+{
+    if (getSlotFileB (slot) == File()) return;
+    setSlotPathB (slot, {});
+    if (getSlotFile (slot) != File()) loadSlotFile (slot, resolveLibraryFile (getSlotFile (slot)));
 }
 
 void OmniChainProcessor::stepSlotFile (int slot, int delta)
@@ -762,7 +933,7 @@ void OmniChainProcessor::reloadResourcesFromState()
         if (! oc::typeUsesResource (t) || f == File())
         {
             engine.setSlotResource (s, nullptr);
-            if (! oc::typeUsesResource (t)) setSlotPath (s, {});
+            if (! oc::typeUsesResource (t)) { setSlotPath (s, {}); setSlotPathB (s, {}); }
             slotError[s].clear();
             continue;
         }
@@ -786,6 +957,8 @@ String OmniChainProcessor::getSlotFileText (int slot, int& severity)
                                                 : "No IR loaded - click Load to pick one, or drop a .wav file here";
     }
     String txt = String::fromUTF8 (res->name.c_str());
+    if (auto ir = std::dynamic_pointer_cast<const oc::IrResource> (res))
+        if (! ir->nameB.empty()) txt << "  +  " << String::fromUTF8 (ir->nameB.c_str());
     if (getSlotType (slot) == oc::FxNam && ! res->detail.empty())
     {
         // size class and what it really costs on this computer, so heavy captures are easy to spot
@@ -851,7 +1024,8 @@ double OmniChainProcessor::paramChecksum() const
 {
     double sum = 0.0; int i = 0;
     for (auto* prm : getParameters()) sum += (double) prm->getValue() * (1.0 + 0.6180339887 * (double) ++i);
-    for (int s = 0; s < oc::kNumSlots; ++s) sum += (double) apvts.state.getProperty ("res" + String (s + 1)).toString().hashCode() * 1.0e-9;
+    for (int s = 0; s < oc::kNumSlots; ++s) sum += (double) apvts.state.getProperty ("res" + String (s + 1)).toString().hashCode() * 1.0e-9
+                                                + (double) apvts.state.getProperty ("res" + String (s + 1) + "b").toString().hashCode() * 1.3e-9;
     return sum;
 }
 
@@ -877,6 +1051,7 @@ bool OmniChainProcessor::saveSlotPatch (int slot, const File& f)
     x.setAttribute ("typeName", oc::getInfo (type).name);
     for (int j = 1; j < kNumSlotParamIds; ++j) x.setAttribute (kSlotParamIds[j], (double) param (slot, kSlotParamIds[j])->getValue());
     x.setAttribute ("res", getSlotFile (slot).getFullPathName());
+    if (getSlotFileB (slot) != File()) x.setAttribute ("resB", getSlotFileB (slot).getFullPathName());
     f.getParentDirectory().createDirectory();
     return x.writeTo (f);
 }
@@ -897,7 +1072,8 @@ bool OmniChainProcessor::loadSlotPatch (int slot, const File& f)
         if (x->hasAttribute (kSlotParamIds[j])) setParamValue (param (slot, kSlotParamIds[j]), (float) x->getDoubleAttribute (kSlotParamIds[j]));
     const int ver = x->getIntAttribute ("formatVersion", 2);
     if (ver < kStateFormat) migrateSlot (slot, std::max (2, ver));
-    const auto res = x->getStringAttribute ("res");
+    const auto res = x->getStringAttribute ("res"), resB = x->getStringAttribute ("resB");
+    if (type == oc::FxCabIR) setSlotPathB (slot, resB.isNotEmpty() ? resolveLibraryFile (File (resB)).getFullPathName() : String());
     if (oc::typeUsesResource (type) && res.isNotEmpty()) loadSlotFile (slot, resolveLibraryFile (File (res)));
     return true;
 }
