@@ -95,7 +95,7 @@ void LookAndFeel::drawButtonBackground (Graphics& g, Button& b, const Colour&, b
         g.drawLine (cx, cy - rad - 1.5f, cx, cy - 1.0f, 1.8f);
         return;
     }
-    const bool on = b.getToggleState() && b.getClickingTogglesState();
+    const bool on = b.getToggleState() && (b.getClickingTogglesState() || (bool) b.getProperties().getWithDefault ("showOn", false));
     g.setColour ((on ? b.findColour (TextButton::buttonOnColourId) : knobBody).brighter (down ? 0.3f : (over ? 0.15f : 0.0f)));
     g.fillRoundedRectangle (r, 5.0f);
 }
@@ -328,6 +328,11 @@ void SlotCard::rebuildForType (int type)
 
 void SlotCard::refresh()
 {
+    {
+        const auto rt = proc.getRouting();
+        const int lane = (rt.parallel && index >= rt.split && index < rt.merge) ? (int) ((rt.lanes >> index) & 1u) : -1;
+        if (lane != shownLane) { shownLane = lane; resized(); repaint(); }
+    }
     const int t = proc.getSlotType (index);
     if (t != shownType) rebuildForType (t);
     if (oc::typeUsesResource (t))
@@ -375,6 +380,7 @@ void SlotCard::resized()
     typeBox.setBounds (h);
     {
         auto row = r.removeFromTop (22).reduced (2, 1);
+        if (shownLane >= 0) row.removeFromRight (54);                          // room for the PATH A / B tag
         blurb.setBounds (row);
         delayBar->setBounds (row);
         fileNext.setBounds (row.removeFromRight (20));
@@ -425,6 +431,19 @@ void SlotCard::paint (Graphics& g)
     {
         g.setColour (accent);
         g.fillRect (head.getX() + 8, head.getBottom() - 2.0f, (head.getWidth() - 16) * jlimit (0.0f, 1.0f, meter), 2.0f);
+    }
+
+    // parallel routing: a coloured edge and an A / B tag for slots in path A or B
+    if (shownLane >= 0)
+    {
+        const Colour lc = shownLane == 0 ? Colour (0xff4f9dff) : Colour (0xffffa94d);
+        g.setColour (lc.withAlpha (0.85f));
+        g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (1.5f), 10.0f, 2.0f);
+        auto tag = Rectangle<float> (head.getRight() - 54.0f, head.getBottom() + 4.0f, 46.0f, 14.0f);
+        g.fillRoundedRectangle (tag, 4.0f);
+        g.setColour (Colours::black.withAlpha (0.85f));
+        g.setFont (Font (10.0f, Font::bold));
+        g.drawText (shownLane == 0 ? "PATH A" : "PATH B", tag, Justification::centred);
     }
 
     // slot number badge
@@ -1107,6 +1126,120 @@ void PresetBrowser::resized()
 }
 
 // =====================================================================================
+RoutingPanel::RoutingPanel (OmniChainProcessor& p) : proc (p)
+{
+    r = proc.getRouting();
+    for (auto* b : { &serialBtn, &parallelBtn }) { b->setClickingTogglesState (false); b->setColour (TextButton::buttonOnColourId, Colour (0xff7c9cff)); addAndMakeVisible (*b); }
+    serialBtn.onClick = [this] { r.parallel = false; store(); };
+    parallelBtn.onClick = [this] { r.parallel = true; store(); };
+    for (int s = 1; s <= oc::kNumSlots; ++s) { splitBox.addItem ("before slot " + String (s), s); mergeBox.addItem ("after slot " + String (s), s); }
+    splitBox.onChange = [this] { r.split = splitBox.getSelectedId() - 1; r.merge = jmax (r.merge, r.split + 1); store(); };
+    mergeBox.onChange = [this] { r.merge = mergeBox.getSelectedId(); r.split = jmin (r.split, r.merge - 1); store(); };
+    splitLbl.setText ("Split", dontSendNotification); mergeLbl.setText ("Merge", dontSendNotification);
+    aLbl.setText ("Path A", dontSendNotification); bLbl.setText ("Path B", dontSendNotification);
+    aLbl.setColour (Label::textColourId, Colour (0xff4f9dff)); bLbl.setColour (Label::textColourId, Colour (0xffffa94d));
+    for (auto* l : { &splitLbl, &mergeLbl, &aLbl, &bLbl }) { l->setFont (Font (13.0f, Font::bold)); addAndMakeVisible (*l); }
+    for (auto* c : { &splitBox, &mergeBox }) addAndMakeVisible (*c);
+    for (int s = 0; s < oc::kNumSlots; ++s)
+    {
+        laneBtn[s].onClick = [this, s] { r.lanes ^= (1u << s); store(); };
+        laneBtn[s].setTooltip ("Click to move this slot between path A and path B");
+        addAndMakeVisible (laneBtn[s]);
+    }
+    for (auto* sl : { &levelA, &levelB })
+    {
+        sl->setSliderStyle (Slider::LinearHorizontal); sl->setRange (-60.0, 6.0, 0.1); sl->setTextValueSuffix (" dB");
+        sl->setTextBoxStyle (Slider::TextBoxLeft, false, 64, 20); sl->setDoubleClickReturnValue (true, -3.0);
+        sl->onValueChange = [this] { r.levelA = (float) levelA.getValue(); r.levelB = (float) levelB.getValue(); store(); };
+        addAndMakeVisible (*sl);
+    }
+    for (auto* sl : { &panA, &panB })
+    {
+        sl->setSliderStyle (Slider::LinearHorizontal); sl->setRange (-100.0, 100.0, 1.0);
+        sl->setTextBoxStyle (Slider::TextBoxLeft, false, 64, 20); sl->setDoubleClickReturnValue (true, 0.0);
+        sl->textFromValueFunction = [] (double v) { return std::abs (v) < 0.5 ? String ("centre") : (v < 0 ? "L " + String (roundToInt (-v)) : "R " + String (roundToInt (v))); };
+        sl->onValueChange = [this] { r.panA = (float) panA.getValue() * 0.01f; r.panB = (float) panB.getValue() * 0.01f; store(); };
+        addAndMakeVisible (*sl);
+    }
+    load();
+}
+
+void RoutingPanel::load()
+{
+    serialBtn.setToggleState (! r.parallel, dontSendNotification);
+    parallelBtn.setToggleState (r.parallel, dontSendNotification);
+    splitBox.setSelectedId (r.split + 1, dontSendNotification);
+    mergeBox.setSelectedId (r.merge, dontSendNotification);
+    levelA.setValue (r.levelA, dontSendNotification); levelB.setValue (r.levelB, dontSendNotification);
+    panA.setValue (r.panA * 100.0, dontSendNotification); panB.setValue (r.panB * 100.0, dontSendNotification);
+    for (auto* c : std::initializer_list<Component*> { &splitBox, &mergeBox, &levelA, &levelB, &panA, &panB, &splitLbl, &mergeLbl, &aLbl, &bLbl }) c->setEnabled (r.parallel);
+    for (int s = 0; s < oc::kNumSlots; ++s)
+    {
+        const bool in = r.parallel && s >= r.split && s < r.merge;
+        const bool isB = ((r.lanes >> s) & 1u) != 0;
+        const int type = proc.getSlotType (s);
+        laneBtn[s].setButtonText (String (s + 1) + "  " + (type == oc::FxNone ? String ("-") : String (oc::getInfo (type).shortName)) + (in ? (isB ? "  (B)" : "  (A)") : ""));
+        laneBtn[s].setEnabled (in);
+        laneBtn[s].setColour (TextButton::buttonColourId, ! in ? ocui::knobBody : (isB ? Colour (0xff8a5a24) : Colour (0xff2c5aa0)));
+    }
+    repaint();
+}
+
+void RoutingPanel::store() { proc.setRouting (r); r = proc.getRouting(); load(); }
+
+void RoutingPanel::paint (Graphics& g)
+{
+    g.fillAll (ocui::bg0);
+    g.setColour (ocui::text); g.setFont (Font (15.0f, Font::bold));
+    g.drawText ("Signal routing", 12, 8, 300, 22, Justification::centredLeft);
+    // little flow diagram: main > split > A / B > merge > main
+    auto d = diagram.toFloat();
+    if (d.isEmpty()) return;
+    g.setFont (Font (11.0f, Font::bold));
+    auto box = [&] (Rectangle<float> b, Colour c, const String& t) { g.setColour (c.withAlpha (0.25f)); g.fillRoundedRectangle (b, 5.0f); g.setColour (c); g.drawRoundedRectangle (b, 5.0f, 1.2f); g.drawText (t, b, Justification::centred); };
+    const auto dim = ocui::textDim;
+    if (! r.parallel) { box (d.reduced (0, d.getHeight() * 0.3f), dim, "1  >  2  >  3  >  4  >  5  >  6  >  7  >  8"); return; }
+    auto names = [&] (int lane) { StringArray n; for (int s = r.split; s < r.merge; ++s) if ((int) ((r.lanes >> s) & 1u) == lane) n.add (String (s + 1)); return n.isEmpty() ? String ("dry") : n.joinIntoString (" > "); };
+    StringArray pre, post; for (int s = 0; s < r.split; ++s) pre.add (String (s + 1)); for (int s = r.merge; s < oc::kNumSlots; ++s) post.add (String (s + 1));
+    const float w = d.getWidth(), y = d.getCentreY();
+    auto preB = Rectangle<float> (d.getX(), y - 12, w * 0.22f, 24), postB = Rectangle<float> (d.getRight() - w * 0.22f, y - 12, w * 0.22f, 24);
+    auto aB = Rectangle<float> (d.getX() + w * 0.3f, d.getY(), w * 0.4f, 24), bB = Rectangle<float> (d.getX() + w * 0.3f, d.getBottom() - 24, w * 0.4f, 24);
+    box (preB, dim, pre.isEmpty() ? "in" : pre.joinIntoString (" > "));
+    box (postB, dim, post.isEmpty() ? "out" : post.joinIntoString (" > "));
+    box (aB, Colour (0xff4f9dff), "A:  " + names (0));
+    box (bB, Colour (0xffffa94d), "B:  " + names (1));
+    g.setColour (dim);
+    for (auto& t : { aB, bB })
+    {
+        g.drawLine (preB.getRight(), y, t.getX(), t.getCentreY(), 1.2f);
+        g.drawLine (t.getRight(), t.getCentreY(), postB.getX(), y, 1.2f);
+    }
+}
+
+void RoutingPanel::resized()
+{
+    auto a = getLocalBounds().reduced (12);
+    a.removeFromTop (26);
+    auto modes = a.removeFromTop (28);
+    serialBtn.setBounds (modes.removeFromLeft (120)); modes.removeFromLeft (8);
+    parallelBtn.setBounds (modes.removeFromLeft (140));
+    a.removeFromTop (10);
+    diagram = a.removeFromTop (70);
+    a.removeFromTop (10);
+    auto sm = a.removeFromTop (26);
+    splitLbl.setBounds (sm.removeFromLeft (50)); splitBox.setBounds (sm.removeFromLeft (150)); sm.removeFromLeft (20);
+    mergeLbl.setBounds (sm.removeFromLeft (56)); mergeBox.setBounds (sm.removeFromLeft (150));
+    a.removeFromTop (8);
+    auto lanes1 = a.removeFromTop (26), lanes2 = a.removeFromTop (26);
+    const int lw = lanes1.getWidth() / 4;
+    for (int s = 0; s < oc::kNumSlots; ++s) laneBtn[s].setBounds ((s < 4 ? lanes1 : lanes2).withX (lanes1.getX() + (s % 4) * lw).withWidth (lw - 4));
+    a.removeFromTop (10);
+    auto ra = a.removeFromTop (24), rb = a.removeFromTop (24);
+    aLbl.setBounds (ra.removeFromLeft (60)); levelA.setBounds (ra.removeFromLeft (ra.getWidth() / 2 - 6)); ra.removeFromLeft (12); panA.setBounds (ra);
+    bLbl.setBounds (rb.removeFromLeft (60)); levelB.setBounds (rb.removeFromLeft (rb.getWidth() / 2 - 6)); rb.removeFromLeft (12); panB.setBounds (rb);
+}
+
+// =====================================================================================
 TunerOverlay::TunerOverlay (OmniChainProcessor& p) : proc (p)
 {
     setInterceptsMouseClicks (true, false);
@@ -1364,20 +1497,45 @@ OmniChainPanel::OmniChainPanel (OmniChainProcessor& p) : proc (p)
     prevBtn.onClick = [this] { stepPreset (-1); };
     nextBtn.onClick = [this] { stepPreset (1); };
     // undo / redo and A/B compare
-    for (auto* b : { &undoBtn, &redoBtn, &aBtn, &bBtn, &abCopyBtn, &browseBtn }) addAndMakeVisible (*b);
+    for (auto* b : { &undoBtn, &redoBtn, &aBtn, &bBtn, &abCopyBtn, &browseBtn, &routeBtn }) addAndMakeVisible (*b);
+    routeBtn.setTooltip ("Signal routing: one chain, or split into two parallel paths (dual amps, wet/dry, parallel compression)");
+    routeBtn.onClick = [this]
+    {
+        auto c = std::make_unique<RoutingPanel> (proc);
+        c->setSize (560, 330);
+        CallOutBox::launchAsynchronously (std::move (c), routeBtn.getScreenBounds(), nullptr);
+    };
     undoBtn.setTooltip ("Undo the last change (Ctrl+Z / Cmd+Z)");
     redoBtn.setTooltip ("Redo (Ctrl+Shift+Z or Ctrl+Y)");
     aBtn.setTooltip ("A/B compare: sound A");
     bBtn.setTooltip ("A/B compare: sound B (starts as a copy of A - change it, then flip between them)");
     abCopyBtn.setTooltip ("Copy the sound you hear now to the other A/B slot");
-    for (auto* b : { &aBtn, &bBtn }) { b->setClickingTogglesState (false); b->setColour (TextButton::buttonOnColourId, Colour (0xff7c9cff)); }
+    for (auto* b : { &aBtn, &bBtn }) { b->setClickingTogglesState (false); b->getProperties().set ("showOn", true); b->setColour (TextButton::buttonOnColourId, Colour (0xff7c9cff)); }
     undoBtn.onClick = [this] { proc.undo(); };
     redoBtn.onClick = [this] { proc.redo(); };
     aBtn.onClick = [this] { proc.historyTick (true); proc.switchAB (0); };
     bBtn.onClick = [this] { proc.historyTick (true); proc.switchAB (1); };
     abCopyBtn.onClick = [this] { proc.copyABToOther(); };
+    // snapshots: 8 variations of the knobs in this preset, switched without gaps
+    snapLbl.setText ("Snapshots", dontSendNotification);
+    snapLbl.setFont (Font (11.0f, Font::bold)); snapLbl.setColour (Label::textColourId, ocui::textDim);
+    snapLbl.setJustificationType (Justification::centredRight);
+    addAndMakeVisible (snapLbl);
+    for (int i = 0; i < OmniChainProcessor::kNumSnaps; ++i)
+    {
+        auto* b = snapBtns.add (new RCButton (String (i + 1)));
+        b->setColour (TextButton::buttonOnColourId, Colour (0xff4fd1a0));
+        b->setColour (TextButton::textColourOnId, Colours::black);
+        b->getProperties().set ("showOn", true);
+        b->getProperties().set ("small", true);
+        b->setTooltip ("Snapshot " + String (i + 1) + ": click to switch (delay and reverb tails carry on). Right-click to rename, copy or clear. A new snapshot starts as a copy of the one you're on.");
+        b->onClick = [this, i] { userTouched = true; proc.historyTick (true); proc.selectSnapshot (i); };
+        b->onRightClick = [this, i] { showSnapshotMenu (i); };
+        addAndMakeVisible (b);
+    }
     setWantsKeyboardFocus (true);
     addMouseListener (this, true);                       // any click in the window marks the next change as yours (undoable)
+    refreshHeaderButtons();
     enableMidiLearn (proc, prevBtn.onRightClick, "preset.prev");
     enableMidiLearn (proc, nextBtn.onRightClick, "preset.next");
     enableMidiLearn (proc, inKnob.slider.onRightClick, "g.in");
@@ -1632,6 +1790,48 @@ void OmniChainPanel::showScale (float sc)
     else sizeBox.setText ("Size " + String (pct) + "%", dontSendNotification);
 }
 
+void OmniChainPanel::refreshHeaderButtons()
+{
+    undoBtn.setEnabled (proc.canUndo()); redoBtn.setEnabled (proc.canRedo());
+    aBtn.setToggleState (proc.abActive == 0, dontSendNotification);
+    bBtn.setToggleState (proc.abActive == 1, dontSendNotification);
+    const bool any = proc.apvts.state.getChildWithName ("Snapshots").isValid();
+    for (int i = 0; i < snapBtns.size(); ++i)
+    {
+        auto* b = snapBtns[i];
+        b->setToggleState (i == proc.activeSnap, dontSendNotification);
+        const auto nm = any ? proc.getSnapshotName (i) : String (i + 1);
+        if (b->getButtonText() != nm) b->setButtonText (nm);
+        b->setColour (TextButton::textColourOffId, (any && proc.snapshotUsed (i)) ? ocui::text : ocui::textDim.withAlpha (0.6f));
+    }
+}
+
+void OmniChainPanel::showSnapshotMenu (int i)
+{
+    PopupMenu m;
+    m.addSectionHeader ("Snapshot " + proc.getSnapshotName (i));
+    m.addItem (1, "Rename...");
+    m.addItem (2, "Copy the sound you hear into this snapshot", i != proc.activeSnap);
+    m.addItem (3, "Clear (it will start as a copy next time)", proc.snapshotUsed (i) && i != proc.activeSnap);
+    if (proc.usesMidi()) m.addItem (4, "MIDI learn: press a footswitch for this snapshot");
+    SafePointer<OmniChainPanel> safe (this);
+    m.showMenuAsync (PopupMenu::Options().withTargetComponent (snapBtns[i]), [safe, i] (int r)
+    {
+        if (safe == nullptr || r == 0) return;
+        auto& pr = safe->proc;
+        if (r == 1)
+        {
+            auto* aw = new AlertWindow ("Rename snapshot", "Name (up to 10 characters):", MessageBoxIconType::NoIcon, safe.getComponent());
+            aw->addTextEditor ("name", pr.getSnapshotName (i));
+            aw->addButton ("OK", 1, KeyPress (KeyPress::returnKey)); aw->addButton ("Cancel", 0, KeyPress (KeyPress::escapeKey));
+            aw->enterModalState (true, ModalCallbackFunction::create ([safe, aw, i] (int ok) { if (safe != nullptr && ok) safe->proc.setSnapshotName (i, aw->getTextEditorContents ("name")); }), true);
+        }
+        else if (r == 2) pr.storeSnapshot (i);
+        else if (r == 3) { auto t = pr.apvts.state.getChildWithName ("Snapshots"); if (t.isValid()) { const auto nm = t.getChild (i).getProperty ("name"); t.getChild (i).removeAllChildren (nullptr); t.getChild (i).removeAllProperties (nullptr); if (nm.toString().isNotEmpty()) t.getChild (i).setProperty ("name", nm, nullptr); } }
+        else if (r == 4) pr.startMidiLearn ("snapshot." + String (i + 1));
+    });
+}
+
 bool OmniChainPanel::keyPressed (const KeyPress& k)
 {
     userTouched = true;
@@ -1648,9 +1848,7 @@ void OmniChainPanel::timerCallback()
     {
         historyTicks = 0;
         if (! ModifierKeys::currentModifiers.isAnyMouseButtonDown()) { proc.historyTick (userTouched); userTouched = false; }
-        undoBtn.setEnabled (proc.canUndo()); redoBtn.setEnabled (proc.canRedo());
-        aBtn.setToggleState (proc.abActive == 0, dontSendNotification);
-        bBtn.setToggleState (proc.abActive == 1, dontSendNotification);
+        refreshHeaderButtons();
     }
     // MIDI learn banner (standalone app and OmniChain MIDI)
     const auto& lt = proc.midiMap.learnTarget;
@@ -1758,13 +1956,21 @@ void OmniChainPanel::resized()
         redoBtn.setBounds (row.removeFromLeft (48)); row.removeFromLeft (12);
         aBtn.setBounds (row.removeFromLeft (26)); row.removeFromLeft (2);
         bBtn.setBounds (row.removeFromLeft (26)); row.removeFromLeft (4);
-        abCopyBtn.setBounds (row.removeFromLeft (46)); row.removeFromLeft (12);
-        browseBtn.setBounds (row.removeFromLeft (70));
+        abCopyBtn.setBounds (row.removeFromLeft (42)); row.removeFromLeft (10);
+        browseBtn.setBounds (row.removeFromLeft (58)); row.removeFromLeft (4);
+        routeBtn.setBounds (row.removeFromLeft (52));
     }
-    auto pr = header.withSizeKeepingCentre (jmin (header.getWidth() - 10, 560), 30);
+    auto pr = header.withSizeKeepingCentre (jmin (header.getWidth() - 10, 560), 30).translated (0, -8);
+    const auto prFull = pr;
     sizeBox.setBounds (pr.removeFromRight (92)); pr.removeFromRight (6);
     loadBtn.setBounds (pr.removeFromRight (56)); pr.removeFromRight (6);
     saveBtn.setBounds (pr.removeFromRight (56)); pr.removeFromRight (6);
+    {
+        auto sr = Rectangle<int> (prFull.getX(), prFull.getBottom() + 3, prFull.getWidth(), 20);
+        snapLbl.setBounds (sr.removeFromLeft (70)); sr.removeFromLeft (6);
+        const int w = sr.getWidth() / OmniChainProcessor::kNumSnaps;
+        for (int i = 0; i < snapBtns.size(); ++i) snapBtns[i]->setBounds (sr.getX() + i * w, sr.getY(), w - 3, sr.getHeight());
+    }
     nextBtn.setBounds (pr.removeFromRight (28)); pr.removeFromRight (4);
     prevBtn.setBounds (pr.removeFromLeft (28));  pr.removeFromLeft (4);
     presetBox.setBounds (pr);

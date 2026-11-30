@@ -53,6 +53,8 @@ AudioProcessorValueTreeState::ParameterLayout OmniChainProcessor::createLayout()
                                                        AudioParameterFloatAttributes().withLabel ("dB").withStringFromValueFunction (dbText)));
     layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "out", 1 }, "Output", NormalisableRange<float> (-24.0f, 24.0f, 0.1f), 0.0f,
                                                        AudioParameterFloatAttributes().withLabel ("dB").withStringFromValueFunction (dbText)));
+    // snapshots: up to 8 variations of the knobs inside one preset, switched without gaps (automatable)
+    layout.add (std::make_unique<AudioParameterInt> (ParameterID { "snap", 1 }, "Snapshot", 1, 8, 1));
     layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "mix", 1 }, "Global Mix", NormalisableRange<float> (0.0f, 100.0f, 0.1f), 100.0f,
                                                        AudioParameterFloatAttributes().withLabel ("%").withStringFromValueFunction (pctText)));
 
@@ -225,6 +227,7 @@ void OmniChainProcessor::setCurrentProgram (int i)
 // ------------------------------------------------------------------ state
 void OmniChainProcessor::getStateInformation (MemoryBlock& destData)
 {
+    if (apvts.state.getChildWithName ("Snapshots").isValid() && MessageManager::existsAndIsCurrentThread()) storeSnapshot (activeSnap);
     auto state = apvts.copyState();
     state.setProperty ("presetName", currentPresetName, nullptr);
     state.setProperty ("formatVersion", kStateFormat, nullptr);
@@ -258,6 +261,8 @@ void OmniChainProcessor::setStateInformation (const void* data, int sizeInBytes)
             metronomeVol = (float) (double) apvts.state.getProperty ("metronomeVol", 0.5);
             engine.trails = (bool) apvts.state.getProperty ("trails", true);
             quality = jlimit (0, 3, (int) apvts.state.getProperty ("quality", 3));
+            pushRoutingToEngine();
+            activeSnap = snapParamIndex();
             abActive = jlimit (0, 1, (int) apvts.state.getProperty ("abActive", 0));
             abSlots[0] = abSlots[1] = ValueTree();
             for (int i = apvts.state.getNumChildren(); --i >= 0;)
@@ -391,6 +396,126 @@ bool OmniChainProcessor::setDelayFromText (int slot, const String& text)
     return true;
 }
 
+// ------------------------------------------------------------------ snapshots
+// Each snapshot keeps every slot's knobs, mix, level and on/off (not the effects or files themselves: those
+// are the rig, shared by all snapshots). Switching only moves knobs, so nothing is rebuilt and delay / reverb
+// tails carry on through the change.
+ValueTree OmniChainProcessor::snapshotsTree()
+{
+    auto t = apvts.state.getOrCreateChildWithName ("Snapshots", nullptr);
+    while (t.getNumChildren() < kNumSnaps) t.appendChild (ValueTree ("Snap"), nullptr);
+    return t;
+}
+
+void OmniChainProcessor::storeSnapshot (int i)
+{
+    auto snap = snapshotsTree().getChild (jlimit (0, kNumSnaps - 1, i));
+    const auto name = snap.getProperty ("name");
+    snap.removeAllChildren (nullptr);
+    snap.removeAllProperties (nullptr);
+    if (name.toString().isNotEmpty()) snap.setProperty ("name", name, nullptr);
+    snap.setProperty ("used", true, nullptr);
+    for (int s = 0; s < oc::kNumSlots; ++s)
+    {
+        ValueTree sl ("Slot");
+        sl.setProperty ("type", getSlotType (s), nullptr);
+        for (int j = 1; j < kNumSlotParamIds; ++j) sl.setProperty (kSlotParamIds[j], param (s, kSlotParamIds[j])->getValue(), nullptr);
+        snap.appendChild (sl, nullptr);
+    }
+}
+
+void OmniChainProcessor::recallSnapshot (int i)
+{
+    const auto snap = snapshotsTree().getChild (jlimit (0, kNumSnaps - 1, i));
+    for (int s = 0; s < oc::kNumSlots && s < snap.getNumChildren(); ++s)
+    {
+        const auto sl = snap.getChild (s);
+        if ((int) sl.getProperty ("type", -1) != getSlotType (s)) continue;   // the effect changed since: keep its knobs as they are
+        for (int j = 1; j < kNumSlotParamIds; ++j)
+            if (sl.hasProperty (kSlotParamIds[j])) setParamValue (param (s, kSlotParamIds[j]), (float) sl.getProperty (kSlotParamIds[j]));
+    }
+}
+
+bool OmniChainProcessor::snapshotUsed (int i) { return (bool) snapshotsTree().getChild (jlimit (0, kNumSnaps - 1, i)).getProperty ("used", false); }
+
+String OmniChainProcessor::getSnapshotName (int i)
+{
+    const auto n = snapshotsTree().getChild (jlimit (0, kNumSnaps - 1, i)).getProperty ("name").toString();
+    return n.isNotEmpty() ? n : String (i + 1);
+}
+
+void OmniChainProcessor::setSnapshotName (int i, const String& name)
+{
+    snapshotsTree().getChild (jlimit (0, kNumSnaps - 1, i)).setProperty ("name", name.trim().substring (0, 10), nullptr);
+}
+
+void OmniChainProcessor::selectSnapshot (int i)
+{
+    i = jlimit (0, kNumSnaps - 1, i);
+    if (auto* p = apvts.getParameter ("snap")) setParamValue (p, p->convertTo0to1 ((float) (i + 1)));
+    switchSnapshot (i);
+}
+
+// message thread (timer / UI): act on the Snapshot parameter, whoever changed it (button, footswitch, automation)
+void OmniChainProcessor::switchSnapshot (int i)
+{
+    if (i == activeSnap) return;
+    storeSnapshot (activeSnap);                         // edits always belong to the snapshot you're on
+    if (! snapshotUsed (i)) storeSnapshot (i);          // a new snapshot starts as a copy
+    else recallSnapshot (i);
+    activeSnap = i;
+}
+
+void OmniChainProcessor::clearSnapshots()
+{
+    apvts.state.removeChild (apvts.state.getChildWithName ("Snapshots"), nullptr);
+    activeSnap = 0;
+    if (auto* p = apvts.getParameter ("snap")) setParamValue (p, 0.0f);
+}
+
+int OmniChainProcessor::snapParamIndex() const
+{
+    if (auto* p = apvts.getRawParameterValue ("snap")) return jlimit (0, kNumSnaps - 1, roundToInt (p->load()) - 1);
+    return 0;
+}
+
+// ------------------------------------------------------------------ parallel routing
+static const char* const kRtProps[] = { "rtParallel", "rtSplit", "rtMerge", "rtLanes", "rtLevelA", "rtLevelB", "rtPanA", "rtPanB" };
+
+OmniChainProcessor::Routing OmniChainProcessor::getRouting() const
+{
+    const auto& st = apvts.state;
+    Routing r;
+    r.parallel = (bool) st.getProperty ("rtParallel", false);
+    r.split = jlimit (0, oc::kNumSlots - 1, (int) st.getProperty ("rtSplit", 0));
+    r.merge = jlimit (r.split + 1, oc::kNumSlots, (int) st.getProperty ("rtMerge", 4));
+    r.lanes = (uint32) (int) st.getProperty ("rtLanes", 0b1100);
+    r.levelA = jlimit (-60.0f, 6.0f, (float) (double) st.getProperty ("rtLevelA", -3.0));
+    r.levelB = jlimit (-60.0f, 6.0f, (float) (double) st.getProperty ("rtLevelB", -3.0));
+    r.panA = jlimit (-1.0f, 1.0f, (float) (double) st.getProperty ("rtPanA", 0.0));
+    r.panB = jlimit (-1.0f, 1.0f, (float) (double) st.getProperty ("rtPanB", 0.0));
+    return r;
+}
+
+void OmniChainProcessor::setRouting (const Routing& r)
+{
+    auto& st = apvts.state;
+    st.setProperty ("rtParallel", r.parallel, nullptr);
+    st.setProperty ("rtSplit", jlimit (0, oc::kNumSlots - 1, r.split), nullptr);
+    st.setProperty ("rtMerge", jlimit (jlimit (0, oc::kNumSlots - 1, r.split) + 1, oc::kNumSlots, r.merge), nullptr);
+    st.setProperty ("rtLanes", (int) (r.lanes & 0xff), nullptr);
+    st.setProperty ("rtLevelA", r.levelA, nullptr); st.setProperty ("rtLevelB", r.levelB, nullptr);
+    st.setProperty ("rtPanA", r.panA, nullptr);     st.setProperty ("rtPanB", r.panB, nullptr);
+    pushRoutingToEngine();
+}
+
+void OmniChainProcessor::pushRoutingToEngine()
+{
+    const auto r = getRouting();
+    if (! r.parallel) { engine.setRouting (-1, -1, 0u, 1.0f, 1.0f, 0.0f, 0.0f); return; }
+    engine.setRouting (r.split, r.merge, r.lanes, oc::dbToGain (r.levelA), oc::dbToGain (r.levelB), r.panA, r.panB);
+}
+
 // ------------------------------------------------------------------ undo / redo, A/B
 ValueTree OmniChainProcessor::captureSound()
 {
@@ -399,13 +524,14 @@ ValueTree OmniChainProcessor::captureSound()
     for (int i = 0; i < st.getNumChildren(); ++i)
     {
         const auto c = st.getChild (i);
-        if (c.hasProperty ("id") && c.hasProperty ("value")) t.appendChild (c.createCopy(), nullptr);
+        if (c.hasProperty ("id") && c.hasProperty ("value") && c.getProperty ("id").toString() != "snap") t.appendChild (c.createCopy(), nullptr);
     }
     for (int s = 0; s < oc::kNumSlots; ++s)
     {
         t.setProperty ("res" + String (s + 1), getSlotFile (s).getFullPathName(), nullptr);
         t.setProperty ("res" + String (s + 1) + "b", getSlotFileB (s).getFullPathName(), nullptr);
     }
+    for (auto* k : kRtProps) if (st.hasProperty (k)) t.setProperty (k, st.getProperty (k), nullptr);
     return t;
 }
 
@@ -414,6 +540,7 @@ String OmniChainProcessor::soundSignature (const ValueTree& t)
     String sig;
     for (int i = 0; i < t.getNumChildren(); ++i) { const auto c = t.getChild (i); sig << c.getProperty ("id").toString() << '=' << String ((double) c.getProperty ("value"), 4) << ';'; }
     for (int s = 0; s < oc::kNumSlots; ++s) sig << t.getProperty ("res" + String (s + 1)).toString() << '|' << t.getProperty ("res" + String (s + 1) + "b").toString() << ';';
+    for (auto* k : kRtProps) sig << t.getProperty (k).toString() << ';';
     return sig;
 }
 
@@ -421,6 +548,8 @@ String OmniChainProcessor::soundSignature (const ValueTree& t)
 void OmniChainProcessor::applySound (const ValueTree& t)
 {
     if (! t.isValid()) return;
+    for (auto* k : kRtProps) { if (t.hasProperty (k)) apvts.state.setProperty (k, t.getProperty (k), nullptr); else apvts.state.removeProperty (k, nullptr); }
+    pushRoutingToEngine();
     int oldType[oc::kNumSlots]; String oldA[oc::kNumSlots], oldB[oc::kNumSlots];
     for (int s = 0; s < oc::kNumSlots; ++s) { oldType[s] = getSlotType (s); oldA[s] = getSlotFile (s).getFullPathName(); oldB[s] = getSlotFileB (s).getFullPathName(); }
     for (int i = 0; i < t.getNumChildren(); ++i)
@@ -545,6 +674,14 @@ void OmniChainProcessor::moveSlot (int from, int to)
     StringArray paths, pathsB, errs;
     for (int s = 0; s < oc::kNumSlots; ++s) { paths.add (getSlotFile (s).getFullPathName()); pathsB.add (getSlotFileB (s).getFullPathName()); errs.add (slotError[s]); }
     paths.move (from, to); pathsB.move (from, to); errs.move (from, to);
+    {
+        // the slot keeps its path (A or B) when it moves
+        auto r = getRouting();
+        Array<int> bits; for (int s = 0; s < oc::kNumSlots; ++s) bits.add ((int) ((r.lanes >> s) & 1u));
+        bits.move (from, to);
+        r.lanes = 0; for (int s = 0; s < oc::kNumSlots; ++s) if (bits[s]) r.lanes |= (1u << s);
+        if (apvts.state.hasProperty ("rtLanes")) setRouting (r);
+    }
     for (int s = 0; s < oc::kNumSlots; ++s) { setSlotPath (s, paths[s]); setSlotPathB (s, pathsB[s]); slotError[s] = errs[s]; }
     for (int s = 0; s < oc::kNumSlots; ++s)
         for (int j = 0; j < kNumSlotParamIds; ++j) setParamValue (param (s, kSlotParamIds[j]), v[(size_t) s][(size_t) j]);
@@ -590,6 +727,11 @@ void OmniChainProcessor::applyPreset (const PresetDef& p)
     auto* in = apvts.getParameter ("in");   setParamValue (in, in->convertTo0to1 (p.inDb));
     auto* out = apvts.getParameter ("out"); setParamValue (out, out->convertTo0to1 (p.outDb));
     auto* mx = apvts.getParameter ("mix");  setParamValue (mx, 1.0f);
+    Routing r;
+    r.parallel = p.split >= 0;
+    if (r.parallel) { r.split = p.split; r.merge = p.merge; r.lanes = p.lanes; r.levelA = p.levelA; r.levelB = p.levelB; r.panA = p.panA; r.panB = p.panB; }
+    setRouting (r);
+    clearSnapshots();                                    // factory presets start with one snapshot
     currentPresetName = p.name;
     markClean();
 }
@@ -603,6 +745,7 @@ File OmniChainProcessor::getUserPresetFolder()
 
 bool OmniChainProcessor::savePresetFile (const File& f)
 {
+    if (apvts.state.getChildWithName ("Snapshots").isValid()) storeSnapshot (activeSnap);   // the snapshot you're on keeps its latest edits
     auto state = apvts.copyState();
     state.setProperty ("presetName", f.getFileNameWithoutExtension(), nullptr);
     state.setProperty ("formatVersion", kStateFormat, nullptr);
@@ -630,6 +773,11 @@ bool OmniChainProcessor::loadPresetFile (const File& f)
         setSlotPath (s, tree.getProperty ("res" + String (s + 1)).toString());
         setSlotPathB (s, tree.getProperty ("res" + String (s + 1) + "b").toString());
     }
+    for (auto* k : kRtProps) { if (tree.hasProperty (k)) apvts.state.setProperty (k, tree.getProperty (k), nullptr); else apvts.state.removeProperty (k, nullptr); }
+    pushRoutingToEngine();
+    apvts.state.removeChild (apvts.state.getChildWithName ("Snapshots"), nullptr);
+    if (auto sn = tree.getChildWithName ("Snapshots"); sn.isValid()) apvts.state.appendChild (sn.createCopy(), nullptr);
+    activeSnap = snapParamIndex();
     migrateOldState ((int) tree.getProperty ("formatVersion", 1));
     reloadResourcesFromState();
     currentPresetName = f.getFileNameWithoutExtension();

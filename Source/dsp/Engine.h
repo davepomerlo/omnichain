@@ -56,6 +56,14 @@ public:
     double getSampleRate() const { return sr; }
     std::atomic<bool> trails { true };   // delays / reverbs ring out after bypass instead of being cut
 
+    // Parallel routing: slots [split, merge) run in two paths (bit per slot in 'lanes': 0 = A, 1 = B) that are
+    // merged with a level (linear gain) and balance (-1..1) each. split < 0 = one serial chain.
+    void setRouting (int split, int merge, uint32_t lanes, float gainA, float gainB, float panA, float panB)
+    {
+        rtLanes.store (lanes); rtGainA.store (gainA); rtGainB.store (gainB); rtPanA.store (panA); rtPanB.store (panB);
+        rtMerge.store (merge); rtSplit.store (split);
+    }
+
 private:
     struct Slot
     {
@@ -74,6 +82,12 @@ private:
     };
 
     void processChunk (float* L, float* R, int n, const Context& ctx);
+    void processSlot (int si, float* L, float* R, int n, const Context& ctx);
+    std::atomic<int> rtSplit { -1 }, rtMerge { -1 };
+    std::atomic<uint32_t> rtLanes { 0 };
+    std::atomic<float> rtGainA { 0.7071f }, rtGainB { 0.7071f }, rtPanA { 0.0f }, rtPanB { 0.0f };
+    std::vector<float> aL, aR, bL, bR;
+    Smooth gA, gB, pA, pB;
     void retire (Effect* e);
     void applyMove (int from, int to);
     static void swapRuntime (Slot& a, Slot& b);

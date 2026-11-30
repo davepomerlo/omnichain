@@ -31,6 +31,7 @@ public:
     void drawComboBox (juce::Graphics&, int w, int h, bool down, int bx, int by, int bw, int bh, juce::ComboBox&) override;
     void drawButtonBackground (juce::Graphics&, juce::Button&, const juce::Colour&, bool over, bool down) override;
     juce::Font getComboBoxFont (juce::ComboBox&) override { return juce::Font (13.0f, juce::Font::bold); }
+    juce::Font getTextButtonFont (juce::TextButton& b, int h) override { return (bool) b.getProperties().getWithDefault ("small", false) ? juce::Font (11.0f, juce::Font::bold) : juce::LookAndFeel_V4::getTextButtonFont (b, h); }
     juce::Font getPopupMenuFont() override { return juce::Font (14.0f); }
     juce::Label* createSliderTextBox (juce::Slider&) override;
 };
@@ -158,6 +159,7 @@ private:
     std::unique_ptr<juce::FileChooser> chooser;
     juce::String shownFileText;
     int shownInbox = -1;
+    int shownLane = -2;     // -1 main chain, 0 path A, 1 path B
 
     using SA = juce::AudioProcessorValueTreeState::SliderAttachment;
     using BA = juce::AudioProcessorValueTreeState::ButtonAttachment;
@@ -191,6 +193,26 @@ private:
     juce::OwnedArray<juce::TextButton> tagButtons;
     juce::TextButton closeBtn { "Done" };
     juce::ListBox list { "presets", this };
+};
+
+// Signal routing: one serial chain, or a parallel section with paths A and B (opened from the Route button)
+class RoutingPanel : public juce::Component
+{
+public:
+    explicit RoutingPanel (OmniChainProcessor& p);
+    void paint (juce::Graphics&) override;
+    void resized() override;
+private:
+    void load();
+    void store();
+    OmniChainProcessor& proc;
+    OmniChainProcessor::Routing r;
+    juce::TextButton serialBtn { "One chain" }, parallelBtn { "Parallel A / B" };
+    juce::ComboBox splitBox, mergeBox;
+    juce::Label splitLbl, mergeLbl, aLbl, bLbl;
+    juce::TextButton laneBtn[oc::kNumSlots];
+    juce::Slider levelA, levelB, panA, panB;
+    juce::Rectangle<int> diagram;
 };
 
 // Big tuner readout shown over the chain while the tuner is on (standalone app)
@@ -262,8 +284,12 @@ private:
     juce::ComboBox presetBox;
     RCButton prevBtn { "<" }, nextBtn { ">" };
     juce::TextButton saveBtn { "Save" }, loadBtn { "More" };
-    juce::TextButton undoBtn { "Undo" }, redoBtn { "Redo" }, aBtn { "A" }, bBtn { "B" }, abCopyBtn { "Copy" }, browseBtn { "Browse" };
+    juce::TextButton undoBtn { "Undo" }, redoBtn { "Redo" }, aBtn { "A" }, bBtn { "B" }, abCopyBtn { "Copy" }, browseBtn { "Browse" }, routeBtn { "Route" };
     int historyTicks = 0;
+    juce::OwnedArray<RCButton> snapBtns;
+    juce::Label snapLbl;
+    void showSnapshotMenu (int i);
+    void refreshHeaderButtons();
     bool userTouched = false;
     void mouseDown (const juce::MouseEvent&) override { userTouched = true; }
     void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override { userTouched = true; }

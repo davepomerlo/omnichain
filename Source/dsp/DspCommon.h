@@ -57,7 +57,12 @@ struct Smooth
     float cur = 0, tgt = 0, k = 0.001f;
     void setTime (float ms, double sr) { k = 1.0f - std::exp (-1.0f / (float (sr) * std::max (ms, 0.01f) * 0.001f)); }
     void reset (float v) { cur = tgt = v; }
-    inline float next() { cur += k * (tgt - cur); return cur; }
+    inline float next()
+    {
+        cur += k * (tgt - cur);
+        if (std::fabs (tgt - cur) < 5.0e-5f * (1.0f + std::fabs (tgt))) cur = tgt;   // float smoothing stalls short of the target: land on it
+        return cur;
+    }
 };
 
 inline float onePoleCoef (float ms, double sr) { return std::exp (-1.0f / (float (sr) * std::max (ms, 0.001f) * 0.001f)); }

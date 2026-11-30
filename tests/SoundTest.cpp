@@ -205,6 +205,50 @@ int main (int argc, char** argv)
         check (d1 == 0.0f, "bypass is bit-exact dry");
     }
 
+    // ------------------------------------------------------------------ parallel routing
+    {
+        Engine eng;
+        std::atomic<float> type[kNumSlots], byp[kNumSlots], mix[kNumSlots], lvl[kNumSlots], p[kNumSlots][kParamsPerSlot], gin { 0 }, gout { 0 }, gmix { 100 };
+        for (int s = 0; s < kNumSlots; ++s)
+        {
+            type[s] = 0; byp[s] = 0; mix[s] = 100; lvl[s] = 0;
+            for (int k = 0; k < kParamsPerSlot; ++k) p[s][k] = 0.5f;
+            SlotParamRefs r; r.type = &type[s]; r.bypass = &byp[s]; r.mix = &mix[s]; r.level = &lvl[s]; for (int k = 0; k < kParamsPerSlot; ++k) r.p[k] = &p[s][k];
+            eng.setSlotParams (s, r);
+        }
+        eng.setGlobalParams (&gin, &gout, &gmix); eng.prepare (sr, bs);
+        auto run = [&] (float& dl, float& dr, float& changedL)
+        {
+            for (int i = 0; i < 10; ++i) eng.service();
+            dl = dr = changedL = 0; double ph = 0;
+            for (int blk = 0; blk < 200; ++blk)
+            {
+                if (blk % 8 == 0) eng.service();
+                float L[bs], R[bs], in[bs];
+                for (int i = 0; i < bs; ++i) { ph += 220.0 / sr; in[i] = L[i] = R[i] = 0.4f * (float) std::sin (2 * M_PI * ph); }
+                eng.process (L, R, bs, ctx);
+                if (blk > 100) for (int i = 0; i < bs; ++i) { dl = std::max (dl, std::fabs (L[i] - in[i])); dr = std::max (dr, std::fabs (R[i] - in[i])); changedL = std::max (changedL, std::fabs (L[i] - in[i])); }
+            }
+        };
+        // empty paths summed at half level each = the dry signal
+        eng.setRouting (0, 4, 0b1100u, 0.5f, 0.5f, 0.0f, 0.0f);
+        float dl, dr, ch;
+        run (dl, dr, ch);
+        std::printf ("\nparallel, empty paths at 0.5 + 0.5: max difference L %g, R %g\n", dl, dr);
+        check (dl < 1e-6f && dr < 1e-6f, "empty parallel paths sum back to the dry signal");
+        // a ring modulator in path A panned hard left, path B (empty) hard right
+        type[0] = (float) FxRingMod;
+        for (int k = 0; k < kParamsPerSlot; ++k) { const auto& pi = getInfo (FxRingMod).params[k]; p[0][k] = pi.name ? paramToNorm (pi, pi.def) : 0.0f; }
+        eng.setRouting (0, 2, 0b10u, 1.0f, 1.0f, -1.0f, 1.0f);
+        run (dl, dr, ch);
+        std::printf ("path A (ring mod) hard left, path B (dry) hard right: left changed by %.3f, right differs from dry by %g\n", ch, dr);
+        check (ch > 0.05f && dr < 1e-6f, "paths A and B reach their own sides");
+        // back to serial: the ring mod is in the chain again on both sides
+        eng.setRouting (-1, -1, 0u, 0.7071f, 0.7071f, 0.0f, 0.0f);
+        run (dl, dr, ch);
+        check (dl > 0.05f && dr > 0.05f, "serial again after parallel");
+    }
+
     std::printf ("\n%s (%d failures)\n", failures ? "FAILED" : "ALL SOUND TESTS OK", failures);
     return failures ? 1 : 0;
 }

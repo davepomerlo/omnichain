@@ -127,6 +127,22 @@ public:
     bool getTrails() const { return engine.trails.load(); }
     void setTrails (bool on);                    // delays / reverbs keep ringing after bypass
 
+    // ---- snapshots: 8 variations of the knobs in one preset, switched gaplessly (Snapshot parameter is automatable) ----
+    static constexpr int kNumSnaps = 8;
+    int activeSnap = 0;
+    void selectSnapshot (int i);                 // 0..7: from buttons / footswitches
+    bool snapshotUsed (int i);
+    juce::String getSnapshotName (int i);
+    void setSnapshotName (int i, const juce::String& name);
+    void storeSnapshot (int i);
+    void clearSnapshots();
+
+    // ---- parallel routing: slots [split, merge) run as paths A and B, then merge (stored in the state, saved in presets) ----
+    struct Routing { bool parallel = false; int split = 0, merge = 4; juce::uint32 lanes = 0b1100; float levelA = -3.0f, levelB = -3.0f, panA = 0.0f, panB = 0.0f; };
+    Routing getRouting() const;
+    void setRouting (const Routing& r);
+    void pushRoutingToEngine();
+
     // ---- undo / redo and A/B compare: snapshots of the whole sound (knobs, effects, files) ----
     juce::ValueTree captureSound();
     void applySound (const juce::ValueTree& snapshot);
@@ -157,13 +173,17 @@ public:
     double cleanChecksum = 0.0;
 
 private:
-    void timerCallback() override { engine.service(); }
+    void timerCallback() override { engine.service(); if (const int i = snapParamIndex(); i != activeSnap) switchSnapshot (i); }
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
     void setParamValue (juce::RangedAudioParameter* p, float normalised);
     void setSlotPath (int slot, const juce::String& path);
     void setSlotPathB (int slot, const juce::String& path);
     void migrateOldState (int fromVersion);
     void syncParametersFromState();
+    juce::ValueTree snapshotsTree();
+    void recallSnapshot (int i);
+    void switchSnapshot (int i);
+    int snapParamIndex() const;
     void migrateSlot (int slot, int fromVersion);
     void clearSlotResource (int slot);
     void reloadResourcesFromState();

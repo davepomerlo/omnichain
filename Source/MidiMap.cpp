@@ -79,7 +79,7 @@ void MidiMap::fromXmlString (const String& s)
 
 MidiTargetKind MidiMap::kindOf (const String& t)
 {
-    if (t.startsWith ("preset.") || t == "tempo.tap" || t.endsWith (".tap") || t.contains (".loop.")) return MidiTargetKind::Trigger;
+    if (t.startsWith ("preset.") || t.startsWith ("snapshot.") || t == "tempo.tap" || t.endsWith (".tap") || t.contains (".loop.")) return MidiTargetKind::Trigger;
     if (t == "tuner" || t == "metronome" || t == "record" || t.endsWith (".byp")) return MidiTargetKind::Toggle;
     if (t.endsWith (".twist")) return MidiTargetKind::Momentary;
     if (t == "g.in" || t == "g.out" || t == "g.mix" || t.endsWith (".mix")) return MidiTargetKind::Continuous;
@@ -129,6 +129,9 @@ String OmniChainProcessor::describeMidiTarget (const String& t)
     if (t == "g.in") return "Input level";
     if (t == "g.out") return "Output level";
     if (t == "g.mix") return "Global mix";
+    if (t == "snapshot.next") return "Next snapshot";
+    if (t == "snapshot.prev") return "Previous snapshot";
+    if (t.startsWith ("snapshot.")) return "Snapshot " + getSnapshotName (t.fromFirstOccurrenceOf (".", false, false).getIntValue() - 1);
     if (t == "preset.next") return "Next preset";
     if (t == "preset.prev") return "Previous preset";
     if (t == "tuner") return "Tuner on / off";
@@ -194,7 +197,10 @@ void OmniChainProcessor::runMidiAction (const MidiBinding& b, float value, bool 
             break;
         case MidiTargetKind::Trigger:
             if (! press) break;
-            if (t == "preset.next") stepPreset (1);
+            if (t == "snapshot.next") selectSnapshot ((activeSnap + 1) % kNumSnaps);
+            else if (t == "snapshot.prev") selectSnapshot ((activeSnap + kNumSnaps - 1) % kNumSnaps);
+            else if (t.startsWith ("snapshot.")) selectSnapshot (t.fromFirstOccurrenceOf (".", false, false).getIntValue() - 1);
+            else if (t == "preset.next") stepPreset (1);
             else if (t == "preset.prev") stepPreset (-1);
             else if (t == "tempo.tap") tapTempo (timeMs);
             else if (isPositiveAndBelow (s, oc::kNumSlots))

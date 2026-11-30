@@ -337,6 +337,39 @@ const std::vector<PresetDef>& getFactoryPresets()
             { FxDelay, 18, 0, { 340, 0, 25, 4000, 1, 15, 40, 0 } },
             { FxReverb, 15, 0, { 40, 1.5f, 50, 10, 20, 0, 120, 100 } } } },
 
+        // ---- v2.6: parallel routing (paths A and B between split and merge) ----
+        { "Parallel: Dual Amp Wide", {
+            { FxGate, 100, 0, { -60, 1, 50, 120, -80, 4 } },
+            { FxOverdrive, 100, 0, { 20, 55, 720, 0, 20, -6 } },                 // path A: driven British amp, left
+            { FxAmp, 100, 0, { 55, 5, 6, 6, 5.5f, 2, 5, 0 } },
+            { FxAmp, 100, 0, { 18, 5.5f, 4.5f, 6.5f, 6, 1, 5, 1 } },             // path B: clean American amp + chorus, right
+            { FxChorus, 40, 0, { 0.5f, 45, 8, 2, 80, 12000 } },
+            { FxDelay, 20, 0, { D, 7, 30, 6000, 5, 20, 40, 30 } },
+            { FxReverb, 18, 0, { 50, 2, 45, 15, 30, 0, 120, 110 } } },
+          0, 0, 1, 5, (1u << 3) | (1u << 4), -3.0f, -3.0f, -0.7f, 0.7f },
+
+        { "Parallel: New York Compression", {
+            { FxComp76, 100, 0, { 28, -12, 0.1f, 250, 4 } },                    // path A: crushed (All In)
+            { FxNone },                                                         // path B: untouched
+            { FxAmp, 100, 0, { 30, 5, 5.5f, 6, 5.5f, 2, 5, 0 } },
+            { FxReverb, 15, 0, { 40, 1.5f, 50, 10, 20, 0, 120, 100 } } },
+          0, 0, 0, 2, (1u << 1), -6.0f, -1.0f, 0.0f, 0.0f },
+
+        { "Parallel: Wet / Dry Rig", {
+            { FxAmp, 100, 0, { 40, 5, 6, 6, 5.5f, 2, 5, 0 } },
+            { FxNone },                                                         // path A: dry amp
+            { FxDelay, 100, 0, { D, 8, 40, 5000, 5, 25, 0, 40 } },               // path B: 100% wet delay + reverb
+            { FxReverb, 100, 0, { 75, 4, 40, 25, 40, 0, 150, 130 } } },
+          0, 0, 1, 4, (1u << 2) | (1u << 3), 0.0f, -8.0f, 0.0f, 0.0f },
+
+        { "Parallel: Bass Clean + Fuzz Blend", {
+            { FxCompressor, 100, 0, { -24, 4, 10, 150, 4, 50 } },
+            { FxEq, 100, 0 },                                                   // path A: clean low end
+            { FxDistortion, 100, 0, { 70, 60, 2, 0, 3, -18 } },                  // path B: fuzz, tight
+            { FxEq, 100, 0 },
+            { FxCabIR, 100, 0, { 60, 6000, 250, 0 }, false, "IR/Bass Cabs/Bass 4x10 Modern with Tweeter/Bass 4x10 Modern with Tweeter - Dynamic - Cap.wav" } },
+          0, 0, 1, 4, (1u << 2) | (1u << 3), -2.0f, -7.0f, 0.0f, 0.0f },
+
         // ---- v2.5: two IRs blended in one Cab IR Loader (A / B knob, Align B = Auto) ----
         { "Library: Dual Cab - JCM2000, 4x12 + Open 2x12", {
             { FxNam, 100, 0, { 0, 0, 0, 0, 0, 1, -70 }, false, "NAM/Amps - Crunch/JCM2000 - Crunch (Tim R).nam" },

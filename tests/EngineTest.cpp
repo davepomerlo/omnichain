@@ -108,8 +108,14 @@ int main (int argc, char** argv)
             if (b % 40 == 0) // control thread work every ~200ms of audio
             {
                 const int s = int (rng.next() % kNumSlots);
-                const int action = int (rng.next() % 4);
-                if (action == 0) P.type[s] = float (1 + rng.next() % (NumEffectTypes - 1));
+                const int action = int (rng.next() % 5);
+                if (action == 4)        // random parallel routing (or back to serial)
+                {
+                    const int sp = int (rng.next() % 9) - 1, mg = sp < 0 ? -1 : sp + 1 + int (rng.next() % (unsigned) (kNumSlots - sp));
+                    eng.setRouting (sp, mg, rng.next(), rng.uni(), rng.uni(), rng.bi(), rng.bi());
+                }
+                if (action == 4) {}
+                else if (action == 0) P.type[s] = float (1 + rng.next() % (NumEffectTypes - 1));
                 else if (action == 1) P.byp[s] = P.byp[s] > 0.5f ? 0.0f : 1.0f;
                 else if (action == 2)
                 {

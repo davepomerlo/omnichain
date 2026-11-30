@@ -783,6 +783,115 @@ int main (int argc, char** argv)
         std::printf ("wrote %s/omnichain_v25_browser.png\n", outDir.toRawUTF8());
     }
 
+    // 20. v2.6: parallel routing
+    {
+        OmniChainProcessor pr; pr.setPlayConfigDetails (2, 2, sr, bs); pr.prepareToPlay (sr, bs);
+        for (int i = 0; i < pr.getNumPrograms(); ++i) if (pr.getProgramName (i) == "Parallel: Dual Amp Wide") pr.setCurrentProgram (i);
+        auto rt = pr.getRouting();
+        CHECK (rt.parallel && rt.split == 1 && rt.merge == 5 && rt.lanes == ((1u << 3) | (1u << 4)), "parallel preset sets the routing");
+        pr.engine.service(); bool fin = true; runAudio (pr, 20, bs, 2, sr, fin); pr.engine.service();
+        // two different amps panned apart: left and right differ
+        AudioBuffer<float> b (2, bs); MidiBuffer mb; double dLR = 0, eL = 0; Random rr (3);
+        for (int k = 0; k < 150; ++k)
+        {
+            for (int i = 0; i < bs; ++i) { const float x = 0.3f * std::sin ((float) (k * bs + i) * 0.03f); b.setSample (0, i, x); b.setSample (1, i, x); }
+            pr.processBlock (b, mb);
+            if (k > 50) for (int i = 0; i < bs; ++i) { dLR += std::abs (b.getSample (0, i) - b.getSample (1, i)); eL += std::abs (b.getSample (0, i)); }
+        }
+        std::printf ("Dual Amp Wide: left/right difference %.2f of the level\n", dLR / (eL + 1e-9));
+        CHECK (fin && dLR > 0.1 * eL, "paths A and B panned apart sound different left and right");
+
+        // saved in user presets and projects, undoable, and the path travels with a moved slot
+        const String nm = "zz routing test";
+        CHECK (pr.saveUserPreset (nm), "save a parallel preset");
+        pr.setCurrentProgram (0);
+        CHECK (! pr.getRouting().parallel, "a serial preset turns parallel off");
+        pr.loadPresetFile (pr.userPresetFile (nm));
+        CHECK (pr.getRouting().parallel && pr.getRouting().lanes == rt.lanes, "user preset restores the routing");
+        pr.userPresetFile (nm).deleteFile();
+        pr.historyTick (true);
+        auto r2 = pr.getRouting(); r2.lanes ^= (1u << 1); pr.setRouting (r2); pr.historyTick (true);
+        pr.undo();
+        CHECK (pr.getRouting().lanes == rt.lanes, "undo a routing change");
+        pr.moveSlot (3, 1);                                       // the path-B amp moves to slot 2
+        CHECK (((pr.getRouting().lanes >> 1) & 1u) == 1u, "a moved slot keeps its path");
+        MemoryBlock st; pr.getStateInformation (st);
+        OmniChainProcessor pq; pq.setPlayConfigDetails (2, 2, sr, bs); pq.prepareToPlay (sr, bs);
+        pq.setStateInformation (st.getData(), (int) st.getSize());
+        CHECK (pq.getRouting().parallel && pq.getRouting().lanes == pr.getRouting().lanes, "project restores the routing");
+        for (int i = 0; i < pr.getNumPrograms(); ++i)
+            if (pr.getProgramName (i).startsWith ("Parallel:"))
+            {
+                pr.setCurrentProgram (i); pr.engine.service(); runAudio (pr, 8, bs, 2, sr, fin); pr.engine.service();
+                const float pk = runAudio (pr, 60, bs, 2, sr, fin);
+                if (! fin || pk < 0.005f || pk > 4.0f) { std::printf ("  %s: peak %.3f\n", pr.getProgramName (i).toRawUTF8(), pk); ++failures; }
+            }
+        for (int i = 0; i < pr.getNumPrograms(); ++i) if (pr.getProgramName (i) == "Parallel: Dual Amp Wide") pr.setCurrentProgram (i);
+        snapshot (pr, outDir + "/omnichain_v26_parallel.png");
+        // the routing panel on its own
+        RoutingPanel panel (pr); panel.setSize (560, 330);
+        auto img = panel.createComponentSnapshot (panel.getLocalBounds(), true, 1.0f);
+        { File f (outDir + "/omnichain_v26_routing.png"); f.deleteFile(); FileOutputStream os (f); PNGImageFormat().writeImageToStream (img, os); }
+    }
+
+    // 21. v2.6: snapshots (gapless, tails carry on)
+    {
+        OmniChainProcessor sn; sn.setPlayConfigDetails (2, 2, sr, bs); sn.prepareToPlay (sr, bs);
+        sn.setCurrentProgram (0);
+        sn.setSlotType (0, oc::FxAmp, true); sn.setSlotType (1, oc::FxDelay, true);
+        auto* gain = sn.param (0, "p1"); auto* fb = sn.param (1, "p3");
+        gain->setValueNotifyingHost (0.2f); fb->setValueNotifyingHost (0.5f);
+        sn.selectSnapshot (1);                                         // new snapshot = copy of 1
+        CHECK (std::abs (gain->getValue() - 0.2f) < 1e-4f && sn.snapshotUsed (1), "a new snapshot starts as a copy");
+        gain->setValueNotifyingHost (0.85f);                            // lead sound in snapshot 2
+        sn.selectSnapshot (0);
+        CHECK (std::abs (gain->getValue() - 0.2f) < 1e-4f, "snapshot 1 keeps its knobs");
+        sn.selectSnapshot (1);
+        CHECK (std::abs (gain->getValue() - 0.85f) < 1e-4f, "snapshot 2 keeps its knobs");
+        // automation of the Snapshot parameter switches too
+        auto* sp = sn.apvts.getParameter ("snap");
+        sp->setValueNotifyingHost (sp->convertTo0to1 (1.0f));
+        MessageManager::getInstance()->runDispatchLoopUntil (120);
+        CHECK (sn.activeSnap == 0 && std::abs (gain->getValue() - 0.2f) < 1e-4f, "automating Snapshot switches");
+
+        // spillover: the delay keeps ringing through a switch, and the switch doesn't click
+        sn.engine.service(); bool fin = true; runAudio (sn, 10, bs, 2, sr, fin); sn.engine.service();
+        AudioBuffer<float> b (2, bs); MidiBuffer mb; float tail = 0, jump = 0, prev = 0;
+        for (int k = 0; k < 200; ++k)
+        {
+            for (int i = 0; i < bs; ++i) { const float x = k < 20 ? 0.3f * std::sin ((float) (k * bs + i) * 0.05f) * (k < 18 ? 1.0f : float (bs - i) / bs) : 0.0f; b.setSample (0, i, x); b.setSample (1, i, x); }
+            if (k == 40) sn.selectSnapshot (1);
+            sn.processBlock (b, mb);
+            for (int i = 0; i < bs; ++i) { if (k > 45 && k < 120) tail = jmax (tail, std::abs (b.getSample (0, i))); if (k > 30) { jump = jmax (jump, std::abs (b.getSample (0, i) - prev)); } prev = b.getSample (0, i); }
+        }
+        std::printf ("snapshot switch during echoes: tail after switch %.3f, largest sample step %.3f\n", tail, jump);
+        CHECK (tail > 0.01f, "echoes carry on through a snapshot switch");
+        CHECK (jump < 0.2f, "switching snapshots doesn't click");
+
+        // names, projects, user presets; factory presets start fresh; a changed effect keeps its own knobs
+        sn.setSnapshotName (1, "Lead");
+        MemoryBlock st; sn.getStateInformation (st);
+        OmniChainProcessor so; so.setPlayConfigDetails (2, 2, sr, bs); so.prepareToPlay (sr, bs);
+        so.setStateInformation (st.getData(), (int) st.getSize());
+        CHECK (so.activeSnap == 1 && so.getSnapshotName (1) == "Lead" && std::abs (so.param (0, "p1")->getValue() - 0.85f) < 1e-4f, "project keeps snapshots");
+        so.selectSnapshot (0);
+        CHECK (std::abs (so.param (0, "p1")->getValue() - 0.2f) < 1e-4f, "other snapshot restored from the project");
+        const String nm = "zz snapshot test";
+        CHECK (so.saveUserPreset (nm), "save preset with snapshots");
+        so.setCurrentProgram (3);
+        CHECK (! so.snapshotUsed (1) && so.activeSnap == 0, "factory preset starts with one snapshot");
+        so.loadPresetFile (so.userPresetFile (nm));
+        CHECK (so.snapshotUsed (1) && so.getSnapshotName (1) == "Lead", "user preset brings its snapshots back");
+        so.userPresetFile (nm).deleteFile();
+        for (int i = 0; i < so.getNumPrograms(); ++i) if (so.getProgramName (i) == "Parallel: Dual Amp Wide") so.setCurrentProgram (i);
+        so.selectSnapshot (1); so.setSnapshotName (0, "Rhythm"); so.setSnapshotName (1, "Lead"); so.selectSnapshot (2); so.selectSnapshot (1);
+        snapshot (so, outDir + "/omnichain_v26_snapshots.png");
+        so.setSlotType (0, oc::FxChorus, true);
+        auto* rate = so.param (0, "p1"); rate->setValueNotifyingHost (0.33f);
+        so.selectSnapshot (1);
+        CHECK (so.getSlotType (0) == oc::FxChorus && std::abs (rate->getValue() - 0.33f) < 1e-4f, "a slot whose effect changed keeps its knobs");
+    }
+
     std::printf ("\n%s (%d failures)\n", failures ? "FAILED" : "ALL HOST TESTS OK", failures);
     return failures ? 1 : 0;
 }

@@ -19,6 +19,10 @@ struct PresetDef
     const char* name;
     std::vector<PresetSlot> slots;
     float inDb = 0.0f, outDb = 0.0f;
+    // parallel routing: slots [split, merge) run as paths A / B (bit per slot in lanes = path B); split < 0 = serial
+    int split = -1, merge = 0;
+    unsigned lanes = 0;
+    float levelA = -3.0f, levelB = -3.0f, panA = 0.0f, panB = 0.0f;
 };
 
 const std::vector<PresetDef>& getFactoryPresets();

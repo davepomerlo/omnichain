@@ -80,6 +80,22 @@ cp -r OmniChain.vst3 ~/.vst3/ && cp -r OmniChain.lv2 ~/.lv2/ && cp OmniChain.cla
 The standalone app (`OmniChain.exe` / `OmniChain.app` / `OmniChain`) lets you plug your guitar interface in and play with no DAW needed.
 Set the audio device under *Options → Audio/MIDI settings*.
 
+## New in 2.6
+
+* **Parallel routing** (**Route** under the title). Split the chain into **path A** and **path B** and merge them back:
+  two amps panned left and right, a dry amp with a 100% wet delay and reverb beside it, parallel ("New York")
+  compression, or a clean bass blended with fuzz. Choose where the split and merge happen, click slots to put them
+  in path A or B, and set each path's level and pan. Slots in a path show a blue **PATH A** or orange **PATH B** tag.
+  Routing is saved in presets and projects, is part of undo, and a moved slot keeps its path.
+  Four new presets start with *Parallel:*.
+* **Snapshots** (the 1-8 buttons under the preset name). Up to eight variations of a preset, for example clean, crunch
+  and lead. Switching only moves knobs, so it is instant and **delay and reverb tails carry on** through the change.
+  * Click a new snapshot to start it as a copy of the one you're on, then change it. Right-click to rename, copy or clear.
+  * Snapshots are saved with your presets and projects.
+  * In a DAW, automate the **Snapshot** parameter. In the app (and OmniChain MIDI), right-click a snapshot button and
+    choose MIDI learn, or map *Next snapshot* / *Previous snapshot* to a footswitch.
+* Smoother everywhere: every smoothed level now lands exactly on its target (32-bit smoothing used to stop a hair short).
+
 ## New in 2.5
 
 * **Undo / Redo** (buttons under the title, or Ctrl+Z / Ctrl+Shift+Z; Cmd on a Mac). Every change you make is a step:
