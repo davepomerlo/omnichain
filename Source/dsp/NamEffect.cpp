@@ -35,6 +35,67 @@ void ensureArchitectures()
     (void) done;
 }
 
+// Reject configs that would make the loader allocate absurd amounts of memory before it notices bad weights
+// (real captures use at most a few dozen channels and a few hundred thousand weights).
+bool saneConfig (const nlohmann::json& j, int depth = 0)
+{
+    if (depth > 32) return false;
+    if (j.is_object())
+    {
+        for (auto it = j.begin(); it != j.end(); ++it)
+        {
+            const auto& k = it.key(); const auto& v = it.value();
+            if (v.is_number())
+            {
+                const double x = v.get<double>();
+                if (! std::isfinite (x)) return false;
+                if ((k == "channels" || k == "hidden_size" || k == "num_layers" || k == "kernel_size" || k == "head_size"
+                     || k == "condition_size" || k == "input_size" || k == "bottleneck") && (x < 0 || x > 1024)) return false;
+                if (k == "sample_rate" && (x < 8000 || x > 384000)) return false;
+            }
+            else if (k == "weights" && v.is_array() && v.size() > 20000000u) return false;
+            else if (! saneConfig (v, depth + 1)) return false;
+        }
+    }
+    else if (j.is_array()) { if (j.size() > 20000000u) return false; for (const auto& v : j) if (! (v.is_number() || saneConfig (v, depth + 1))) return false; }
+    return true;
+}
+
+// NAM core reads weights before it checks their number (and doesn't check at all for LSTM in release builds),
+// so a capture with too few weights would read past the end and crash the host. Check first:
+// exact count for LSTM, and for WaveNet the convolution weights it can't do without.
+bool enoughWeights (const nlohmann::json& j)
+{
+    try
+    {
+        if (! j.contains ("weights") || ! j.at ("weights").is_array()) return true;    // other layouts: NAM checks
+        const double n = (double) j.at ("weights").size();
+        const auto arch = j.value ("architecture", std::string());
+        const auto& c = j.at ("config");
+        if (arch == "LSTM")
+        {
+            const double H = c.value ("hidden_size", 0), L = c.value ("num_layers", 0), I = c.value ("input_size", 1);
+            const double out = c.value ("out_channels", 1);
+            double need = out * H + out;
+            for (int l = 0; l < (int) L; ++l) { const double in = l == 0 ? I : H; need += 4 * H * (in + H) + 4 * H + 2 * H; }
+            return n == need;
+        }
+        if (arch == "WaveNet" && c.contains ("layers") && c.at ("layers").is_array())
+        {
+            double least = 1;                                                            // head scale
+            for (const auto& la : c.at ("layers"))
+            {
+                const double C = la.value ("channels", 0), K = la.value ("kernel_size", 0);
+                const double D = la.contains ("dilations") && la.at ("dilations").is_array() ? (double) la.at ("dilations").size() : 1;
+                least += D * C * C * K;
+            }
+            return n >= least;
+        }
+    }
+    catch (...) { return false; }
+    return true;
+}
+
 struct NamResource final : Resource
 {
     nlohmann::json config;
@@ -257,7 +318,12 @@ ResourceLoadResult loadNamFile (const std::string& utf8Path, bool light)
         std::ifstream f (fp, std::ios::binary);
         if (! f) return { nullptr, "Could not open the file." };
         ensureArchitectures();
+        std::error_code ec;
+        const auto bytes = std::filesystem::file_size (fp, ec);
+        if (! ec && bytes > 64u * 1024u * 1024u) return { nullptr, "This file is far too big to be a NAM capture." };
         nlohmann::json j = nlohmann::json::parse (f);
+        if (! saneConfig (j)) return { nullptr, "This capture describes an impossibly large model; the file may be damaged." };
+        if (! enoughWeights (j)) return { nullptr, "This capture's data is incomplete or doesn't match its model; the file may be damaged." };
         nam::DspLoadOptions o; o.prewarm = false;
         auto dsp = nam::get_dsp (j, o);   // validates version and weights
         if (dsp->NumInputChannels() != 1 || dsp->NumOutputChannels() != 1)

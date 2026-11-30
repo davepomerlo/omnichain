@@ -144,6 +144,7 @@ private:
     void setParamValue (juce::RangedAudioParameter* p, float normalised);
     void setSlotPath (int slot, const juce::String& path);
     void migrateOldState (int fromVersion);
+    void syncParametersFromState();
     void migrateSlot (int slot, int fromVersion);
     void clearSlotResource (int slot);
     void reloadResourcesFromState();

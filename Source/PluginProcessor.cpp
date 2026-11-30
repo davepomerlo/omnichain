@@ -227,6 +227,7 @@ void OmniChainProcessor::getStateInformation (MemoryBlock& destData)
     state.setProperty ("bpm", hostlessBpm.load(), nullptr);
     state.setProperty ("metronomeVol", metronomeVol.load(), nullptr);
     state.setProperty ("trails", engine.trails.load(), nullptr);
+    state.setProperty ("program", currentProgram, nullptr);
     if (auto xml = state.createXml()) copyXmlToBinary (*xml, destData);
 }
 
@@ -236,15 +237,33 @@ void OmniChainProcessor::setStateInformation (const void* data, int sizeInBytes)
         if (xml->hasTagName (apvts.state.getType()))
         {
             apvts.replaceState (ValueTree::fromXml (*xml));
+            syncParametersFromState();
             currentPresetName = apvts.state.getProperty ("presetName", "Custom").toString();
             hostlessBpm = (float) (double) apvts.state.getProperty ("bpm", 120.0);
             metronomeVol = (float) (double) apvts.state.getProperty ("metronomeVol", 0.5);
             engine.trails = (bool) apvts.state.getProperty ("trails", true);
+            currentProgram = jlimit (0, jmax (0, getNumPrograms() - 1), (int) apvts.state.getProperty ("program", 0));   // the host's program number
             migrateOldState ((int) apvts.state.getProperty ("formatVersion", 1));
             reloadResourcesFromState();
             markClean();
             if (MessageManager::existsAndIsCurrentThread()) engine.service();
         }
+}
+
+// replaceState() skips parameters whose stored value matches its cache. A switch the host had set to an
+// in-between value (0.22 is still "off") would then keep 0.22 instead of the saved 0: push every value explicitly.
+void OmniChainProcessor::syncParametersFromState()
+{
+    for (int i = 0; i < apvts.state.getNumChildren(); ++i)
+    {
+        const auto c = apvts.state.getChild (i);
+        if (! c.hasProperty ("id") || ! c.hasProperty ("value")) continue;
+        if (auto* p = apvts.getParameter (c.getProperty ("id").toString()))
+        {
+            const float n = p->convertTo0to1 ((float) c.getProperty ("value"));
+            if (std::abs (p->getValue() - n) > 1.0e-6f) p->setValueNotifyingHost (n);
+        }
+    }
 }
 
 // Projects and presets saved by older versions: give new knobs their defaults and re-map ranges / choice lists that grew.
@@ -673,6 +692,7 @@ std::shared_ptr<const oc::Resource> OmniChainProcessor::loadIr (const File& f, S
     std::unique_ptr<AudioFormatReader> reader (formats.createReaderFor (f));
     if (reader == nullptr) { error = "Can't read this audio file."; return nullptr; }
     if (reader->sampleRate <= 0 || reader->lengthInSamples <= 0) { error = "Empty audio file."; return nullptr; }
+    if (! (reader->sampleRate >= 8000.0 && reader->sampleRate <= 384000.0)) { error = "This file's sample rate makes no sense; it may be damaged."; return nullptr; }
     const int len = (int) jmin<int64> (reader->lengthInSamples, (int64) (reader->sampleRate * 2.0));
     const int nch = (int) jmin<unsigned int> (2u, reader->numChannels);
     AudioBuffer<float> buf (nch, len);
@@ -680,7 +700,14 @@ std::shared_ptr<const oc::Resource> OmniChainProcessor::loadIr (const File& f, S
     auto ir = std::make_shared<oc::IrResource>();
     ir->sampleRate = reader->sampleRate;
     ir->name = f.getFileName().toStdString();
-    for (int c = 0; c < nch; ++c) ir->ch[c].assign (buf.getReadPointer (c), buf.getReadPointer (c) + len);
+    float peak = 0.0f;
+    for (int c = 0; c < nch; ++c)
+    {
+        ir->ch[c].assign (buf.getReadPointer (c), buf.getReadPointer (c) + len);
+        for (auto& x : ir->ch[c]) { if (! std::isfinite (x)) x = 0.0f; peak = jmax (peak, std::abs (x)); }   // a damaged file can't blow up the sound
+    }
+    if (peak <= 0.0f) { error = "This IR is silent."; return nullptr; }
+    if (peak > 16.0f) for (auto& ch : ir->ch) for (auto& x : ch) x /= peak;
     return ir;
 }
 

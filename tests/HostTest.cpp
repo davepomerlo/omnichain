@@ -562,6 +562,84 @@ int main (int argc, char** argv)
         OmniChainProcessor::setGlobalSetting ("midiMap", oldMap);
     }
 
+    // 16. v2.5: fuzzing. Broken, truncated and hostile files and states must never crash or blow up the sound
+    {
+        OmniChainProcessor z; z.setPlayConfigDetails (2, 2, sr, bs); z.prepareToPlay (sr, bs);
+        const auto dir = File::getSpecialLocation (File::tempDirectory).getChildFile ("zz omnichain fuzz");
+        dir.deleteRecursively(); dir.createDirectory();
+        Random rnd (777);
+        auto randomBytes = [&] (int n) { MemoryBlock m ((size_t) n); for (size_t i = 0; i < m.getSize(); ++i) m[i] = (char) rnd.nextInt (256); return m; };
+        int attempts = 0, rejected = 0;
+        bool fin = true;
+        auto tryLoad = [&] (const File& f) { ++attempts; if (! z.loadSlotFile (0, f)) ++rejected; z.engine.service(); runAudio (z, 3, bs, 2, sr, fin); };
+
+        // NAM: noise, truncations of a real capture, and real JSON with poisoned fields
+        const String realNam = namPath.isNotEmpty() ? File (namPath).loadFileAsString() : String ("{}");
+        for (int i = 0; i < 20; ++i) { auto f = dir.getChildFile ("noise" + String (i) + ".nam"); f.replaceWithData (randomBytes (rnd.nextInt (5000) + 1).getData(), (size_t) rnd.nextInt (4000) + 1); tryLoad (f); }
+        for (int i = 0; i < 20; ++i) { auto f = dir.getChildFile ("cut" + String (i) + ".nam"); f.replaceWithText (realNam.substring (0, rnd.nextInt (jmax (1, realNam.length())))); tryLoad (f); }
+        const char* poison[] = { "\"sample_rate\": 1000000000", "\"sample_rate\": -5", "\"channels\": 100000", "\"channels\": -3", "\"kernel_size\": 99999",
+                                 "\"weights\": []", "\"weights\": [1e38, -1e38, 1e38]", "\"architecture\": \"Nope\"", "\"version\": \"99.0.0\"", "\"config\": 5" };
+        for (auto* pz : poison)
+        {
+            auto j = realNam;
+            const String key = String (pz).upToFirstOccurrenceOf (":", false, false);
+            const int at = j.indexOf (key);
+            if (at >= 0) { const int end = j.indexOfAnyOf (",}", j.indexOf (at, ":") + 1); j = j.substring (0, at) + pz + j.substring (j.indexOfChar (at, '[') >= 0 && key == "\"weights\"" ? j.indexOfChar (j.indexOfChar (at, '['), ']') + 1 : end); }
+            else j = j.replaceFirstOccurrenceOf ("{", "{" + String (pz) + ",");
+            auto f = dir.getChildFile ("poison.nam"); f.replaceWithText (j); tryLoad (f);
+        }
+        // WAV: noise, absurd headers, NaN samples
+        for (int i = 0; i < 20; ++i) { auto f = dir.getChildFile ("noise" + String (i) + ".wav"); auto m = randomBytes (rnd.nextInt (3000) + 44);
+                                       if (i % 2 == 0) std::memcpy (m.getData(), "RIFF\x24\x08\0\0WAVEfmt ", 16); f.replaceWithData (m.getData(), m.getSize()); tryLoad (f); }
+        {
+            // a float WAV full of NaN/inf, and one claiming a 1 GHz sample rate
+            WavAudioFormat wav; auto f = dir.getChildFile ("nan.wav"); f.deleteFile();
+            { std::unique_ptr<AudioFormatWriter> w (wav.createWriterFor (new FileOutputStream (f), 48000.0, 1, 32, {}, 0));
+              AudioBuffer<float> b (1, 2000); for (int i = 0; i < 2000; ++i) b.setSample (0, i, i % 3 == 0 ? std::numeric_limits<float>::quiet_NaN() : (i % 3 == 1 ? std::numeric_limits<float>::infinity() : 0.5f));
+              if (w) w->writeFromAudioSampleBuffer (b, 0, 2000); }
+            tryLoad (f);
+            auto g = dir.getChildFile ("ghz.wav"); g.deleteFile();
+            { std::unique_ptr<AudioFormatWriter> w (wav.createWriterFor (new FileOutputStream (g), 48000.0, 1, 16, {}, 0)); AudioBuffer<float> b (1, 100); b.clear(); b.setSample (0, 0, 1.0f); if (w) w->writeFromAudioSampleBuffer (b, 0, 100); }
+            MemoryBlock m; g.loadFileAsData (m); uint32 rate = 1000000000u; std::memcpy ((char*) m.getData() + 24, &rate, 4); g.replaceWithData (m.getData(), m.getSize());
+            tryLoad (g);
+        }
+        // presets, effect patches, project states and zips
+        for (int i = 0; i < 15; ++i)
+        {
+            auto p = dir.getChildFile ("junk" + String (i) + ".ocpreset");
+            if (i % 3 == 0) p.replaceWithData (randomBytes (500).getData(), 500);
+            else p.replaceWithText ("<OmniChainState presetName=\"x\" formatVersion=\"" + String (rnd.nextInt (9) - 2) + "\"><PARAM id=\"s1_type\" value=\""
+                                    + String (rnd.nextInt (200000) - 1000) + "\"/><PARAM id=\"s1_p1\" value=\"nan\"/><PARAM id=\"s2_p3\" value=\"1e30\"/><PARAM id=\"bogus\" value=\"2\"/></OmniChainState>");
+            ++attempts; z.loadPresetFile (p); z.engine.service(); runAudio (z, 3, bs, 2, sr, fin);
+            auto o = dir.getChildFile ("junk" + String (i) + ".ocslot");
+            o.replaceWithText (i % 2 ? "<OmniChainSlot type=\"99999\" typeName=\"Nope\"/>" : "<OmniChainSlot formatVersion=\"-7\" type=\"" + String (oc::FxDelay) + "\" typeName=\"Delay\" p1=\"inf\" p5=\"-40\"/>");
+            ++attempts; z.loadSlotPatch (1, o); z.engine.service(); runAudio (z, 3, bs, 2, sr, fin);
+            auto st = randomBytes (rnd.nextInt (3000) + 1);
+            ++attempts; z.setStateInformation (st.getData(), (int) st.getSize()); z.engine.service(); runAudio (z, 3, bs, 2, sr, fin);
+            auto zf = dir.getChildFile ("junk" + String (i) + ".zip"); zf.replaceWithData (randomBytes (800).getData(), 800);
+            ++attempts; OmniChainProcessor::importToneFiles ({ zf }, true); String msg; OmniChainProcessor::installLibrary (zf, msg, dir);
+        }
+        {
+            // a zip that tries to write outside its folder
+            auto zf = dir.getChildFile ("evil.zip"); MemoryOutputStream mo; ZipFile::Builder zb;
+            auto src = dir.getChildFile ("x.nam"); src.replaceWithText (realNam);
+            zb.addFile (src, 0, "../../../../zz_escaped.nam"); zb.addFile (src, 0, "OmniChain Library/../../zz_escaped2.nam");
+            { FileOutputStream os (zf); zb.writeToStream (os, nullptr); }
+            const auto added = OmniChainProcessor::importToneFiles ({ zf }, true);
+            String msg; OmniChainProcessor::installLibrary (zf, msg, dir.getChildFile ("lib"));
+            bool escaped = File::getSpecialLocation (File::tempDirectory).getChildFile ("zz_escaped.nam").exists() || dir.getParentDirectory().getChildFile ("zz_escaped2.nam").exists();
+            for (auto& f : added) escaped |= ! f.isAChildOf (OmniChainProcessor::getContentFolder (true));
+            CHECK (! escaped, "zip entries can't escape their folder");
+            for (auto& f : added) f.getParentDirectory().deleteRecursively();
+        }
+        const float pk = runAudio (z, 20, bs, 2, sr, fin);
+        std::printf ("fuzz: %d hostile inputs, %d files rejected, audio still finite: %s (peak %.2f)\n", attempts, rejected, fin ? "yes" : "NO", pk);
+        CHECK (fin && pk < 16.0f, "no hostile file or state breaks the sound");
+        CHECK (rejected >= 60, "damaged files are refused with a message");
+        dir.deleteRecursively();
+        if (OmniChainProcessor::getLibraryFolder() != OmniChainProcessor::getLibraryFolder()) {}
+    }
+
     std::printf ("\n%s (%d failures)\n", failures ? "FAILED" : "ALL HOST TESTS OK", failures);
     return failures ? 1 : 0;
 }

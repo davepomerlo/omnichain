@@ -38,6 +38,12 @@ jobs:
           g++ -std=c++20 -O2 -DNAM_SAMPLE_FLOAT -I$N -IThirdParty/eigen -I$N/Dependencies/nlohmann \
               tests/EngineTest.cpp Source/dsp/*.cpp $(find $N/NAM -name '*.cpp') -o enginetest
           ./enginetest $N/example_models/wavenet.nam $N/example_models/lstm.nam
+      - name: Build and run sound regression test (aliasing, latency, EQ flatness, levels, bit-exact dry)
+        run: |
+          N=ThirdParty/NeuralAmpModelerCore
+          g++ -std=c++20 -O2 -DNAM_SAMPLE_FLOAT -I$N -IThirdParty/eigen -I$N/Dependencies/nlohmann \
+              tests/SoundTest.cpp Source/dsp/*.cpp $(find $N/NAM -name '*.cpp') -o soundtest
+          ./soundtest
       - name: Build and run delay test (timing per type, Twist, time changes, trails)
         run: |
           N=ThirdParty/NeuralAmpModelerCore
@@ -143,15 +149,30 @@ jobs:
         shell: bash
         run: cmake --build build --config Release --parallel 4 --target ${{ matrix.targets }} OmniChainPluginTest
 
-      - name: Real plugin test (load the built VST3 like a DAW, play a NAM capture and a cab IR)
+      - name: Real plugin test (load the built VST3 like a DAW, play a NAM capture and a cab IR, stress it)
         shell: bash
-        timeout-minutes: 6
+        timeout-minutes: 10
         run: |
           NAMF=$(find "OmniChain Library/NAM" -name '*.nam' | sort | head -1)
           IRF=$(find "OmniChain Library/IR" -name '*.wav' | sort | head -1)
           EXE=$(find build/OmniChainPluginTest_artefacts -type f \( -name OmniChainPluginTest -o -name OmniChainPluginTest.exe \) | head -1)
           echo "test: $EXE | $NAMF | $IRF"
           "$EXE" build/OmniChain_artefacts/Release/VST3/OmniChain.vst3 "$NAMF" "$IRF"
+
+      - name: pluginval, strictness 10 (Tracktion's plugin torture test, two random seeds)
+        shell: bash
+        timeout-minutes: 30
+        run: |
+          case "$RUNNER_OS" in
+            Windows) Z=pluginval_Windows.zip; PV=./pluginval.exe; RUN="" ;;
+            macOS)   Z=pluginval_macOS.zip;   PV=./pluginval.app/Contents/MacOS/pluginval; RUN="" ;;
+            Linux)   Z=pluginval_Linux.zip;   PV=./pluginval; RUN="xvfb-run -a -s \"-screen 0 1920x1080x24\"" ;;
+          esac
+          curl -fsSL -o pv.zip "https://github.com/Tracktion/pluginval/releases/download/v1.0.4/$Z"
+          unzip -oq pv.zip
+          for seed in 0x0C1 0x2B7; do
+            eval $RUN "$PV" --strictness-level 10 --validate-in-process --random-seed $seed --timeout-ms 1200000 build/OmniChain_artefacts/Release/VST3/OmniChain.vst3
+          done
 
       - name: Package (Windows)
         if: runner.os == 'Windows'
