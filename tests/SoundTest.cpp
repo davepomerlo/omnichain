@@ -57,11 +57,11 @@ int main (int argc, char** argv)
     const std::map<std::string, double> aliasLimit = {
 #include "SoundLimits.inc"
     };
-    std::printf ("%-22s %12s\n", "effect", "alias dB");
-    for (int type = 1; type < NumEffectTypes; ++type)
+    std::printf ("%-22s %10s %10s %10s\n", "effect", "Eco dB", "High dB", "Ultra dB");
+    auto aliasing = [&] (int type, int quality)
     {
         const auto& info = getInfo (type);
-        if (! (info.category == CatDrive || info.category == CatDynamics) || typeUsesResource (type)) continue;
+        Context c2 = ctx; c2.quality = quality;
         auto fx = createEffect (type); fx->prepare (sr, bs);
         auto v = defaults (type);
         for (int k = 0; k < kParamsPerSlot; ++k)                       // wow, flutter and hiss aren't aliasing: switch them off here
@@ -73,7 +73,7 @@ int main (int argc, char** argv)
         {
             float L[bs], R[bs];
             for (int i = 0; i < bs; ++i) { ph += f0 / sr; L[i] = R[i] = 0.5f * (float) std::sin (2.0 * M_PI * ph); }
-            fx->process (L, R, bs, v.data(), ctx);
+            fx->process (L, R, bs, v.data(), c2);
             for (int i = 0; i < bs; ++i) out.push_back (L[i]);
         }
         std::vector<std::complex<double>> a ((size_t) N);
@@ -91,12 +91,19 @@ int main (int argc, char** argv)
             const double k = std::round (f / f0);
             if (k >= 1 && std::abs (f - k * f0) < 6 * binHz) harm += e; else other += e;
         }
-        const double db = 10.0 * std::log10 ((other + 1e-30) / (harm + 1e-30));
-        std::printf ("%-22s %12.1f\n", info.name, db);
+        return 10.0 * std::log10 ((other + 1e-30) / (harm + 1e-30));
+    };
+    for (int type = 1; type < NumEffectTypes; ++type)
+    {
+        const auto& info = getInfo (type);
+        if (! (info.category == CatDrive || info.category == CatDynamics) || typeUsesResource (type)) continue;
+        const double eco = aliasing (type, 0), high = aliasing (type, 1), ultra = aliasing (type, 2);
+        std::printf ("%-22s %10.1f %10.1f %10.1f\n", info.name, eco, high, ultra);
         if (print) continue;
         auto it = aliasLimit.find (info.name);
-        if (it != aliasLimit.end()) check (db <= it->second, std::string (info.name) + " aliasing " + std::to_string (db) + " dB > limit " + std::to_string (it->second));
+        if (it != aliasLimit.end()) check (high <= it->second, std::string (info.name) + " aliasing " + std::to_string (high) + " dB > limit " + std::to_string (it->second));
         else check (false, std::string ("no aliasing limit recorded for ") + info.name);
+        if (high > -60.0) check (ultra <= high + 1.0, std::string (info.name) + " Ultra quality is worse than High");
     }
     if (print) { std::printf ("\n(--print: limits not checked)\n"); return 0; }
 

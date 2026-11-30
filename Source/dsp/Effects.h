@@ -14,7 +14,14 @@ struct Context
     double bpm = 120.0;
     double ppq = 0.0;          // quarter-note position at start of block
     bool playing = false;
+    int quality = 1;           // 0 Eco (half the usual oversampling), 1 High (usual), 2 Ultra (4x the usual)
 };
+// stages of oversampling for an effect whose usual rate is 2^base, at the given quality
+inline int osStages (int base, int quality, int maxStages = 4)
+{
+    const int st = quality <= 0 ? (base > 0 ? base - 1 : 0) : (quality >= 2 ? base + 2 : base);
+    return st < maxStages ? st : maxStages;
+}
 
 enum class Curve { Lin, Log, Sq, Int, Choice };
 

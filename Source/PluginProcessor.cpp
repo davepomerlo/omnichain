@@ -128,6 +128,10 @@ void OmniChainProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& m
         }
     if (! hostTempo) ctx.bpm = jlimit (30.0, 300.0, (double) hostlessBpm.load());
     hostHasTempo.store (hostTempo, std::memory_order_relaxed);
+    {
+        const int q = quality.load (std::memory_order_relaxed);
+        ctx.quality = q == 3 ? (isNonRealtime() ? 2 : 1) : q;        // Auto: High while playing, Ultra when the DAW renders
+    }
     currentBpm.store ((float) ctx.bpm, std::memory_order_relaxed);
 
     float* L = buffer.getWritePointer (0);
@@ -228,6 +232,7 @@ void OmniChainProcessor::getStateInformation (MemoryBlock& destData)
     state.setProperty ("metronomeVol", metronomeVol.load(), nullptr);
     state.setProperty ("trails", engine.trails.load(), nullptr);
     state.setProperty ("program", currentProgram, nullptr);
+    state.setProperty ("quality", quality.load(), nullptr);
     if (auto xml = state.createXml()) copyXmlToBinary (*xml, destData);
 }
 
@@ -242,6 +247,7 @@ void OmniChainProcessor::setStateInformation (const void* data, int sizeInBytes)
             hostlessBpm = (float) (double) apvts.state.getProperty ("bpm", 120.0);
             metronomeVol = (float) (double) apvts.state.getProperty ("metronomeVol", 0.5);
             engine.trails = (bool) apvts.state.getProperty ("trails", true);
+            quality = jlimit (0, 3, (int) apvts.state.getProperty ("quality", 3));
             currentProgram = jlimit (0, jmax (0, getNumPrograms() - 1), (int) apvts.state.getProperty ("program", 0));   // the host's program number
             migrateOldState ((int) apvts.state.getProperty ("formatVersion", 1));
             reloadResourcesFromState();

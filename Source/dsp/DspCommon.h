@@ -332,6 +332,39 @@ struct Os4    // run f() at 4x the sample rate
     }
 };
 
+// Oversampling by 1, 2, 4, 8 or 16 (2^stages), chosen while running: the quality setting (Eco / High / Ultra)
+// moves every drive effect up or down from its usual rate. Same minimum-phase half-bands, no latency.
+struct OsVar
+{
+    Halfband<6> h1; Halfband<3> h2, h3, h4;
+    int stages = 1;
+    OsVar() { h1.c = kHb1; h2.c = kHb2; h3.c = kHb2; h4.c = kHb2; }
+    void reset() { h1.reset(); h2.reset(); h3.reset(); h4.reset(); }
+    void setStages (int n) { n = n < 0 ? 0 : (n > 4 ? 4 : n); if (n != stages) { stages = n; reset(); } }
+    int factor() const { return 1 << stages; }
+    template <class F> inline float process (float x, F&& f)
+    {
+        if (stages == 0) return f (x);
+        float a, b; h1.up (x, a, b);
+        if (stages == 1) { a = f (a); b = f (b); }
+        else { a = l2 (a, f); b = l2 (b, f); }
+        return h1.down (a, b);
+    }
+private:
+    template <class F> inline float l2 (float x, F& f)
+    {
+        float c, d; h2.up (x, c, d);
+        if (stages == 2) { c = f (c); d = f (d); } else { c = l3 (c, f); d = l3 (d, f); }
+        return h2.down (c, d);
+    }
+    template <class F> inline float l3 (float x, F& f)
+    {
+        float c, d; h3.up (x, c, d);
+        if (stages == 3) { c = f (c); d = f (d); } else { float e, g; h4.up (c, e, g); c = h4.down (f (e), f (g)); h4.up (d, e, g); d = h4.down (f (e), f (g)); }
+        return h3.down (c, d);
+    }
+};
+
 // 90-degree phase splitter (Olli Niemitalo's allpass pair), within 0.7 degrees from 40 Hz to 20 kHz
 struct Hilbert
 {

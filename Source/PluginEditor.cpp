@@ -1285,6 +1285,15 @@ void OmniChainPanel::showMoreMenu()
     m.addItem (5, "Export this preset to a file...");
     m.addItem (6, "Open presets folder");
     m.addSeparator();
+    {
+        PopupMenu q;
+        const int cur = proc.quality.load();
+        q.addItem (40, "Eco: lightest on the CPU, for big live rigs", true, cur == 0);
+        q.addItem (41, "High: clean, low CPU", true, cur == 1);
+        q.addItem (42, "Ultra: cleanest drives and amps, more CPU", true, cur == 2);
+        q.addItem (43, "Auto: High while playing, Ultra when your DAW renders", true, cur == 3);
+        m.addSubMenu ("Sound quality", q);
+    }
     m.addItem (9, "Delay & reverb trails after bypass", true, proc.getTrails());
     m.addItem (10, "NAM: run A2 captures at their Lite size (less CPU)", true, OmniChainProcessor::getNamLight());
     m.addItem (11, "Downloads folder to watch for captures: " + OmniChainProcessor::getInboxFolder().getFileName() + "...");
@@ -1349,6 +1358,7 @@ void OmniChainPanel::showMoreMenu()
                 break;
             case 6: OmniChainProcessor::getUserPresetFolder().startAsProcess(); break;
             case 9: pr.setTrails (! pr.getTrails()); break;
+            case 40: case 41: case 42: case 43: pr.quality = r - 40; break;
             case 10: pr.setNamLight (! OmniChainProcessor::getNamLight()); break;
             case 12: OmniChainProcessor::getLibraryFolder().startAsProcess(); break;
             case 11:

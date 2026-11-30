@@ -186,7 +186,7 @@ struct SwellFx final : Effect
 // =====================================================================================
 struct OverdriveFx final : Effect
 {
-    OnePole preLP[2], tightHP[2], toneLP[2]; DcBlock dc[2]; Biquad hump; Os2 os[2]; int lastVoice = -1;
+    OnePole preLP[2], tightHP[2], toneLP[2]; DcBlock dc[2]; Biquad hump; OsVar os[2]; int lastVoice = -1;
     void prepare (double s, int b) override
     {
         Effect::prepare (s, b);
@@ -195,8 +195,9 @@ struct OverdriveFx final : Effect
         reset();
     }
     void reset() override { for (int c = 0; c < 2; ++c) { preLP[c].reset(); tightHP[c].reset(); toneLP[c].reset(); dc[c].reset(); os[c].reset(); } hump.reset(); }
-    void process (float* L, float* R, int n, const float* v, const Context&) override
+    void process (float* L, float* R, int n, const float* v, const Context& ctx) override
     {
+        for (auto& o : os) o.setStages (osStages (1, ctx.quality));
         static const float humpF[4] = { 720.0f, 1000.0f, 500.0f, 1800.0f }, humpQ[4] = { 0.8f, 0.5f, 0.6f, 0.7f }, humpG[4] = { 4.0f, 1.5f, 2.5f, 5.0f };
         static const float gBase[4] = { 6.0f, 2.0f, 4.0f, 10.0f }, gRange[4] = { 40.0f, 30.0f, 34.0f, 34.0f };
         const int voice = std::max (0, std::min (3, (int) v[6]));
@@ -236,7 +237,7 @@ struct OverdriveFx final : Effect
 // =====================================================================================
 struct DistortionFx final : Effect
 {
-    OnePole aaLP[2], inHP[2], toneLP[2], muffLP[2], muffHP[2]; DcBlock dc[2]; Biquad mids, hmLo, hmMid; EnvFollower env[2]; Os4 os[2];
+    OnePole aaLP[2], inHP[2], toneLP[2], muffLP[2], muffHP[2]; DcBlock dc[2]; Biquad mids, hmLo, hmMid; EnvFollower env[2]; OsVar os[2];
     float lastMid = -999;
     void prepare (double s, int b) override
     {
@@ -246,8 +247,9 @@ struct DistortionFx final : Effect
         lastMid = -999; reset();
     }
     void reset() override { for (int c = 0; c < 2; ++c) { aaLP[c].reset(); inHP[c].reset(); toneLP[c].reset(); muffLP[c].reset(); muffHP[c].reset(); dc[c].reset(); env[c].reset(); os[c].reset(); } mids.reset(); hmLo.reset(); hmMid.reset(); }
-    void process (float* L, float* R, int n, const float* v, const Context&) override
+    void process (float* L, float* R, int n, const float* v, const Context& ctx) override
     {
+        for (auto& o : os) o.setStages (osStages (3, ctx.quality));
         const float g = v[0] * 0.01f, tone = v[1] * 0.01f, bias = v[3] * 0.01f, outG = dbToGain (v[5]);
         const int mode = std::max (0, std::min (5, (int) v[2]));
         if (v[4] != lastMid) { mids.set (Biquad::Peak, 500.0f, 0.7f, v[4], sr); lastMid = v[4]; }
@@ -303,7 +305,7 @@ struct AmpFx final : Effect
     struct Voice { float inHP, s1LP, c1HP, s2LP, c2Lo, c2Hi, bassF, midF, trebF, midOff, g1, r1, g2, k2, r2, g3, k3, r3, bias, out; };
     OnePole inHP[2], s1LP[2], c1HP[2], s2LP[2], c2HP[2];
     Biquad bass, mid, treb, pres, cab[6];
-    EnvFollower sag[2]; Os4 os[2];
+    EnvFollower sag[2]; OsVar os[2];
     int nCab = 0, lastVoice = -1;
     float last[8] = { -1, -1, -1, -1, -1, -1, -1, -1 };
     double osr = 192000.0;
@@ -343,8 +345,10 @@ struct AmpFx final : Effect
         if (type > 0)
             for (int k = 0; k < 6; ++k) { const auto& f = cabs[type - 1][k]; cab[k].set (f.t, f.f, f.q, f.g, sr); }
     }
-    void process (float* L, float* R, int n, const float* v, const Context&) override
+    void process (float* L, float* R, int n, const float* v, const Context& ctx) override
     {
+        for (auto& o : os) o.setStages (osStages (2, ctx.quality, 3));
+        if (const double nosr = sr * os[0].factor(); nosr != osr) { osr = nosr; lastVoice = -1; last[1] = last[2] = last[3] = -1; }   // re-tune the inner filters
         const int vi = std::max (0, std::min (4, (int) v[7]));
         const Voice& V = voiceTable (vi);
         const bool vch = vi != lastVoice;
@@ -399,7 +403,7 @@ struct AmpFx final : Effect
 // =====================================================================================
 struct TapeFx final : Effect
 {
-    DelayLine dl[2]; Biquad preE, deE, bump, hf; Rng rng { 1234u }; Os2 os[2];
+    DelayLine dl[2]; Biquad preE, deE, bump, hf; Rng rng { 1234u }; OsVar os[2];
     float wowPh = 0, flPh = 0, drift = 0, driftTgt = 0; int driftCtr = 0;
     Smooth base; float dropG = 1; int dropLeft = 0; float dropDepth = 0;
     float lastTone = -1, lastAge = -1; int lastSpeed = -1;
@@ -414,8 +418,9 @@ struct TapeFx final : Effect
         reset();
     }
     void reset() override { for (auto& d : dl) d.clear(); preE.reset(); deE.reset(); bump.reset(); hf.reset(); os[0].reset(); os[1].reset(); dropG = 1; dropLeft = 0; }
-    void process (float* L, float* R, int n, const float* v, const Context&) override
+    void process (float* L, float* R, int n, const float* v, const Context& ctx) override
     {
+        for (auto& o : os) o.setStages (osStages (1, ctx.quality));
         static const float bumpF[3] = { 45.0f, 90.0f, 140.0f }, bumpG[3] = { 3.5f, 2.5f, 2.0f }, hfMul[3] = { 0.6f, 1.0f, 1.2f }, hissMul[3] = { 1.6f, 1.0f, 0.6f };
         const int speed = std::max (0, std::min (2, (int) v[6]));
         const float g = dbToGain (v[0]), comp = std::pow (g, -0.6f);
@@ -541,17 +546,18 @@ struct AutoWahFx final : Effect
 // =====================================================================================
 struct LadderFx final : Effect
 {
-    float s[2][4] = {}; float ph = 0; Smooth cut; Os2 os[2];
+    float s[2][4] = {}; float ph = 0; Smooth cut; OsVar os[2];
     void prepare (double sm, int b) override { Effect::prepare (sm, b); cut.setTime (8.0f, sr); cut.reset (2000.0f); reset(); }
     void reset() override { for (auto& c : s) for (auto& x : c) x = 0; os[0].reset(); os[1].reset(); }
-    void process (float* L, float* R, int n, const float* v, const Context&) override
+    void process (float* L, float* R, int n, const float* v, const Context& ctx) override
     {
+        for (auto& o : os) o.setStages (osStages (1, ctx.quality, 3));
         cut.tgt = v[0];
         const float k = v[1] * 0.01f * 3.9f, drive = dbToGain (v[2]);
         const int mode = (int) v[3];
         const float inc = v[4] / float (sr), depth = v[5];
         const float comp = (mode <= 1 ? 1.0f + k * 0.35f : 1.0f) / std::sqrt (drive);
-        const float nyq = float (sr) * 0.45f, osr = float (sr) * 2.0f;
+        const float nyq = float (sr) * 0.45f, osr = float (sr) * float (os[0].factor());
         float* ch[2] = { L, R };
         for (int i = 0; i < n; ++i)
         {
@@ -2460,10 +2466,11 @@ inline float softKneeGr (float over, float slope, float knee)     // gain change
 
 struct Comp76Fx final : Effect      // FET-style: fast, aggressive, coloured
 {
-    float gr = 0; Os2 os[2];
+    float gr = 0; OsVar os[2];
     void reset() override { gr = 0; os[0].reset(); os[1].reset(); }
-    void process (float* L, float* R, int n, const float* v, const Context&) override
+    void process (float* L, float* R, int n, const float* v, const Context& ctx) override
     {
+        for (auto& o : os) o.setStages (osStages (1, ctx.quality));
         static const float ratios[5] = { 4, 8, 12, 20, 30 }, thrs[5] = { -18, -16, -14, -12, -22 };
         const int ri = std::max (0, std::min (4, (int) v[4]));
         const bool allIn = ri == 4;
@@ -2833,11 +2840,12 @@ struct FreqShiftFx final : Effect
 
 struct WavefolderFx final : Effect
 {
-    Os4 os[2]; OnePole tone[2]; DcBlock dc[2];
+    OsVar os[2]; OnePole tone[2]; DcBlock dc[2];
     void prepare (double s, int b) override { Effect::prepare (s, b); dc[0].setup (sr); dc[1].setup (sr); reset(); }
     void reset() override { for (int c = 0; c < 2; ++c) { os[c].reset(); tone[c].reset(); dc[c].reset(); } }
-    void process (float* L, float* R, int n, const float* v, const Context&) override
+    void process (float* L, float* R, int n, const float* v, const Context& ctx) override
     {
+        for (auto& o : os) o.setStages (osStages (2, ctx.quality));
         const float gain = dbToGain (v[0] * 0.36f), bias = v[1] * 0.01f, shape = v[2] * 0.01f, outG = dbToGain (v[4]);
         tone[0].setHz (v[3], sr); tone[1].a = tone[0].a;
         auto fold = [=] (float x)
@@ -3043,11 +3051,12 @@ struct UnderwaterFx final : Effect
 
 struct ExciterFx final : Effect
 {
-    Biquad hp1, hp2, lpL, lpL2; Os2 os[2]; float last[2] = { -1, -1 };
+    Biquad hp1, hp2, lpL, lpL2; OsVar os[2]; float last[2] = { -1, -1 };
     void prepare (double s, int b) override { Effect::prepare (s, b); last[0] = last[1] = -1; reset(); }
     void reset() override { hp1.reset(); hp2.reset(); lpL.reset(); lpL2.reset(); os[0].reset(); os[1].reset(); }
-    void process (float* L, float* R, int n, const float* v, const Context&) override
+    void process (float* L, float* R, int n, const float* v, const Context& ctx) override
     {
+        for (auto& o : os) o.setStages (osStages (1, ctx.quality));
         if (v[0] != last[0]) { hp1.set (Biquad::HP, v[0], 0.707f, 0, sr); hp2.set (Biquad::HP, v[0] * 1.2f, 0.707f, 0, sr); last[0] = v[0]; }
         if (v[4] != last[1]) { lpL.set (Biquad::LP, v[4], 0.707f, 0, sr); lpL2.set (Biquad::LP, v[4] * 2.5f, 0.707f, 0, sr); last[1] = v[4]; }
         const float drive = dbToGain (6.0f + v[1] * 0.3f), odd = v[2] * 0.01f, amt = v[3] * 0.01f * 0.9f, lowAmt = v[5] * 0.01f;

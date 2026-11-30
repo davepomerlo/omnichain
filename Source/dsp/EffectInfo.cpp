@@ -104,7 +104,7 @@ static const EffectInfo kInfos[NumEffectTypes] =
       { P ("Drive", 0, 100, 50, Lin, "%"), P ("Tone", 0, 100, 50, Lin, "%"), P ("Tight", 50, 1000, 720, Log, "Hz"),
         P ("Clean", 0, 100, 0, Lin, "%"), P ("Asym", 0, 100, 20, Lin, "%"), P ("Output", -24, 12, -10, Lin, "dB"),
         C ("Voice", kOdVoice, 0) } },
-    { FxDistortion, "Distortion / Fuzz", "DIST", CatDrive, 1.0f, "Six voicings from Rat to HM chainsaw, 4x oversampled. Bias = dying-battery sputter.",
+    { FxDistortion, "Distortion / Fuzz", "DIST", CatDrive, 1.0f, "Six voicings from Rat to HM chainsaw, 8x oversampled. Bias = dying-battery sputter.",
       { P ("Gain", 0, 100, 60, Lin, "%"), P ("Tone", 0, 100, 50, Lin, "%"), C ("Mode", kDistModes, 0),
         P ("Bias", 0, 100, 0, Lin, "%"), P ("Mids", -12, 12, 0, Lin, "dB"), P ("Output", -30, 6, -17, Lin, "dB") } },
     { FxAmp, "Amp + Cab", "AMP", CatDrive, 1.0f, "Five amp voicings, 4x oversampled tube stages, sagging power amp, built-in cab.",

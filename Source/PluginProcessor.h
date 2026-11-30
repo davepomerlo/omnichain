@@ -101,6 +101,7 @@ public:
     bool usesMidi() const { return isStandalone() || kMidiControl; }   // footswitch / pedal mapping is on
     std::atomic<float> hostlessBpm { 120.0f };   // tempo used when the host gives none (standalone app)
     std::atomic<bool> hostHasTempo { false };
+    std::atomic<int> quality { 3 };               // 0 Eco, 1 High, 2 Ultra, 3 Auto (High live, Ultra when rendering)
 
     // ---- MIDI footswitches / pedals (standalone app and OmniChain MIDI) ----
     MidiMap midiMap;
