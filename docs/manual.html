@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OmniChain user manual</title>
+<meta name="description" content="How to use OmniChain, the free multi-effects plugin and app: the chain, amps and cabs, presets, snapshots, parallel routing, modulation, live view, MIDI footswitches and troubleshooting.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@800;900&family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --alu: #E4E7EA; --panel: #F4F5F6; --ink: #1B2430; --muted: #556070; --rule: #C3C9D0;
+    --c-dyn: #4FC3F7; --c-drive: #FF7043; --c-filter: #FFCA28; --c-mod: #AB47BC;
+    --c-pitch: #66BB6A; --c-time: #26C6DA; --c-creative: #EC407A; --c-util: #90A4AE;
+    --display: "Big Shoulders Display", "Arial Narrow", sans-serif;
+    --body: "Instrument Sans", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+  body { margin: 0; color: var(--ink); font: 400 1.0625rem/1.65 var(--body);
+         background: var(--alu) repeating-linear-gradient(90deg, rgba(255,255,255,.18) 0 1px, transparent 1px 3px); }
+  a { color: inherit; text-underline-offset: 3px; }
+  a:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; border-radius: 4px; }
+  .wrap { width: min(1160px, 100% - 2.5rem); margin-inline: auto; }
+  header { padding: 2.6rem 0 1.6rem; border-bottom: 1px solid var(--rule); }
+  header a.home { font: 900 1.6rem/1 var(--display); text-transform: uppercase; text-decoration: none; letter-spacing: .01em; }
+  h1 { font: 900 clamp(2.6rem, 7vw, 5rem)/.9 var(--display); text-transform: uppercase; margin: 1rem 0 .8rem; }
+  .lede { max-width: 44rem; font-size: 1.2rem; font-weight: 500; margin: 0; }
+  .layout { display: grid; grid-template-columns: 15rem 1fr; gap: 3rem; padding: 2.4rem 0 4rem; }
+  nav.toc { position: sticky; top: 1.2rem; align-self: start; font-size: .95rem; }
+  nav.toc ol { list-style: none; margin: 0; padding: 0; border-left: 2px solid var(--rule); }
+  nav.toc li a { display: block; padding: .28rem 0 .28rem .9rem; text-decoration: none; color: var(--muted); margin-left: -2px; border-left: 2px solid transparent; }
+  nav.toc li a:hover { color: var(--ink); border-left-color: var(--ink); }
+  main { max-width: 44rem; }
+  section { padding-top: .6rem; margin-bottom: 2.6rem; scroll-margin-top: 1rem; }
+  h2 { font: 800 2.1rem/1.05 var(--display); text-transform: uppercase; margin: 0 0 .9rem; letter-spacing: .01em; }
+  h3 { font-size: 1.1rem; margin: 1.6rem 0 .4rem; }
+  p, li { max-width: 68ch; }
+  ul, ol { padding-left: 1.3rem; }
+  li + li { margin-top: .3rem; }
+  code, kbd { font: 500 .92em/1 ui-monospace, "Cascadia Mono", Menlo, monospace; background: var(--panel); border: 1px solid var(--rule); border-radius: 4px; padding: .1em .35em; }
+  .ui { font-weight: 600; }
+  table { border-collapse: collapse; width: 100%; margin: .8rem 0 1rem; font-size: .97rem; }
+  th, td { text-align: left; vertical-align: top; padding: .5rem .7rem .5rem 0; border-bottom: 1px solid var(--rule); }
+  th { font-weight: 600; }
+  .note { background: var(--panel); border-left: 4px solid var(--ink); padding: .8rem 1rem; border-radius: 0 6px 6px 0; margin: 1rem 0; }
+  figure { margin: 1.2rem 0; }
+  figure img { width: 100%; height: auto; border-radius: 10px; box-shadow: 0 1px 0 var(--rule); }
+  figcaption { color: var(--muted); font-size: .9rem; margin-top: .4rem; }
+  footer { border-top: 1px solid var(--rule); padding: 1.6rem 0 3rem; color: var(--muted); font-size: .95rem; }
+  @media (max-width: 860px) {
+    .layout { grid-template-columns: 1fr; gap: 1rem; }
+    nav.toc { position: static; }
+    nav.toc ol { columns: 2; border-left: 0; }
+    nav.toc li a { padding-left: 0; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <a class="home" href="./">OmniChain</a>
+    <h1>User manual</h1>
+    <p class="lede">Everything OmniChain does, from your first sound to footswitches on stage. For version 2.7. The app and the plugin work the same way; where they differ, it says so.</p>
+  </div>
+</header>
+
+<div class="wrap layout">
+<nav class="toc" aria-label="Contents">
+  <ol>
+    <li><a href="#start">Getting started</a></li>
+    <li><a href="#window">The window</a></li>
+    <li><a href="#chain">Building a chain</a></li>
+    <li><a href="#knobs">Knobs and typing values</a></li>
+    <li><a href="#amps">Amps and cabinets</a></li>
+    <li><a href="#tone3000">TONE3000 captures</a></li>
+    <li><a href="#delay">Delay, tap and Twist</a></li>
+    <li><a href="#presets">Presets</a></li>
+    <li><a href="#undo">Undo and A/B</a></li>
+    <li><a href="#snapshots">Snapshots</a></li>
+    <li><a href="#routing">Parallel routing</a></li>
+    <li><a href="#modulation">Modulation</a></li>
+    <li><a href="#live">Live view</a></li>
+    <li><a href="#app">The app</a></li>
+    <li><a href="#midi">MIDI footswitches</a></li>
+    <li><a href="#quality">Sound quality and CPU</a></li>
+    <li><a href="#language">Language</a></li>
+    <li><a href="#trouble">Troubleshooting</a></li>
+    <li><a href="#keys">Shortcuts</a></li>
+  </ol>
+</nav>
+
+<main>
+<section id="start">
+  <h2>Getting started</h2>
+  <p>OmniChain is an eight-slot effects chain. Each slot holds one of 65 effects: 63 built in, plus a loader for cabinet impulse responses (IRs) and one for Neural Amp Modeler (NAM) captures of real amps and pedals. It adds no latency.</p>
+  <h3>Install</h3>
+  <ul>
+    <li><strong>Windows:</strong> run <code>OmniChain-Windows-Setup.exe</code>. It installs the app, the VST3 and CLAP plugins (you can untick them) and the factory library of 58 captures and 102 IRs.</li>
+    <li><strong>Mac:</strong> open <code>OmniChain-macOS-App.dmg</code> and drag the app to Applications, or copy the plugins from <code>OmniChain-macOS.zip</code>. The first time, right-click the app and choose <span class="ui">Open</span>. The <a href="https://github.com/davepomerlo/omnichain#macos">README</a> has the one Terminal line the plugins need.</li>
+    <li><strong>Linux:</strong> unpack <code>OmniChain-Linux.tar.gz</code> and copy the plugins to <code>~/.vst3</code>, <code>~/.lv2</code> and <code>~/.clap</code>.</li>
+  </ul>
+  <p>In a DAW, rescan plugins and put OmniChain on your guitar track. In FL Studio: <span class="ui">Options &gt; Manage plugins &gt; Find installed plugins</span>, then add it to a mixer insert.</p>
+  <h3>Your first sound</h3>
+  <ol>
+    <li>Pick a preset from the list at the top, or click <span class="ui">Browse</span> to search.</li>
+    <li>Play. The <span class="ui">IN</span> and <span class="ui">OUT</span> meters on the right should move.</li>
+    <li>Turn knobs. If you like the result, click <span class="ui">Save</span> and give it a name.</li>
+  </ol>
+</section>
+
+<section id="window">
+  <h2>The window</h2>
+  <figure><img src="img/modulation.jpg" width="1220" height="790" alt="The OmniChain window: header with presets and snapshots, eight effect slots in two rows" loading="lazy"><figcaption>The header, eight slots, and the Modulation and Live view buttons at the bottom left.</figcaption></figure>
+  <table>
+    <tr><th>Where</th><th>What it does</th></tr>
+    <tr><td>Under the title</td><td><span class="ui">Undo</span>, <span class="ui">Redo</span>, <span class="ui">A</span> / <span class="ui">B</span> compare, <span class="ui">Copy</span>, <span class="ui">Browse</span> (preset browser), <span class="ui">Route</span> (parallel routing).</td></tr>
+    <tr><td>Centre</td><td>Preset list with <span class="ui">&lt;</span> <span class="ui">&gt;</span>, <span class="ui">Save</span>, <span class="ui">More</span> (rename, import, export, settings), window size. Under it, the eight snapshot buttons.</td></tr>
+    <tr><td>Right</td><td><span class="ui">Input</span>, <span class="ui">Mix</span> and <span class="ui">Output</span> for the whole chain, and the level meters.</td></tr>
+    <tr><td>Slots</td><td>The chain, in order: 1 to 4 on the top row, 5 to 8 below.</td></tr>
+    <tr><td>Bottom left</td><td><span class="ui">Modulation</span> and <span class="ui">Live view</span>.</td></tr>
+  </table>
+  <p>Drag the bottom-right corner to resize the window, or pick a size in the header. OmniChain remembers it.</p>
+</section>
+
+<section id="chain">
+  <h2>Building a chain</h2>
+  <ul>
+    <li><strong>Choose an effect:</strong> click the effect name at the top of a slot. The small <span class="ui">&lt;</span> <span class="ui">&gt;</span> beside it step through effects.</li>
+    <li><strong>On and off:</strong> the power button. Delays and reverbs ring on after you switch them off (turn this off under <span class="ui">More &gt; Delay &amp; reverb trails after bypass</span>).</li>
+    <li><strong>Reorder:</strong> drag a slot by its header onto another slot.</li>
+    <li><strong>Mix and Level:</strong> the two sliders at the bottom of each slot. Mix blends the effect with what comes into the slot; Level sets its output.</li>
+    <li><strong>Slot menu:</strong> right-click a slot's header to move, duplicate or clear it, reset its knobs, or save and load <em>effect patches</em> (one slot's settings, usable in any preset).</li>
+    <li><strong>Drop files:</strong> drop a <code>.nam</code> capture, a <code>.wav</code> IR or a preset onto the window or onto a slot.</li>
+  </ul>
+</section>
+
+<section id="knobs">
+  <h2>Knobs and typing values</h2>
+  <ul>
+    <li>Drag up and down. Hold <kbd>Shift</kbd> for fine moves. Double-click to reset.</li>
+    <li>Click the value under a knob to type one. Units are understood: <code>375 ms</code>, <code>1.2 s</code>, <code>2.5 kHz</code>, <code>-6 dB</code>, <code>40%</code>.</li>
+    <li>Right-click a knob to modulate it (see <a href="#modulation">Modulation</a>) or, in the app, to map a MIDI pedal to it.</li>
+    <li>A thin yellow ring outside a knob means a modulator moves it. The dot shows where it is right now.</li>
+  </ul>
+</section>
+
+<section id="amps">
+  <h2>Amps and cabinets</h2>
+  <h3>Amp + Cab</h3>
+  <p>The built-in amp has five voicings and its own cabinet. It's the lightest way to get an amp sound.</p>
+  <h3>NAM Capture</h3>
+  <p>Plays a Neural Amp Modeler capture of a real amp or pedal. Click <span class="ui">Load</span> in the slot: the factory library is sorted into folders (amps by gain, pedals, bass). Your own captures go under <span class="ui">Your captures</span>.</p>
+  <ul>
+    <li>The line under the slot shows the capture's size and how much CPU it takes. <em>Lite</em> and <em>feather</em> captures use a fraction of a <em>standard</em> one.</li>
+    <li><span class="ui">More &gt; NAM: run A2 captures at their Lite size</span> saves CPU on newer (A2) captures.</li>
+    <li>A capture of an amp <em>without</em> a cabinet needs a Cab IR Loader after it.</li>
+  </ul>
+  <h3>Cab IR Loader</h3>
+  <p>Loads a cabinet impulse response (<code>.wav</code>). To blend two microphones or cabinets, choose <span class="ui">Load &gt; Blend a second IR (B)</span>. The <span class="ui">A / B</span> knob blends them, and <span class="ui">Align B</span> lines up the second IR's timing and polarity with the first so they add up instead of cancelling.</p>
+  <div class="note">If the slot says <em>Needs the OmniChain Library</em>, OmniChain can't find the factory library. Open a NAM slot's <span class="ui">Load</span> menu and use the library items there to point at it or install it from the zip.</div>
+</section>
+
+<section id="tone3000">
+  <h2>TONE3000 captures</h2>
+  <p>TONE3000 has thousands of free captures. OmniChain works with them offline:</p>
+  <ol>
+    <li>In a NAM or IR slot, <span class="ui">Load &gt; Browse TONE3000</span> opens the site in your browser. Download what you like as usual.</li>
+    <li>Back in OmniChain, the <span class="ui">Load</span> button turns blue when new downloads are waiting. Click it and choose to import them.</li>
+    <li>They're copied into your captures folder and work without the internet from then on.</li>
+  </ol>
+  <p>OmniChain watches your Downloads folder. To use another one, see <span class="ui">More &gt; Downloads folder to watch</span>.</p>
+</section>
+
+<section id="delay">
+  <h2>Delay, tap and Twist</h2>
+  <p>The Delay has 15 pedal-style types (tape, analog, digital, ping-pong, reverse, shimmer and more) and goes up to 10 seconds.</p>
+  <ul>
+    <li><strong>Type a time:</strong> click the readout at the top of the slot and type <code>375</code>, <code>375 ms</code>, <code>1.25 s</code>, a division like <code>1/8D</code>, or a tempo like <code>92.5 bpm</code>.</li>
+    <li><strong>Tap:</strong> tap twice or more. In free time it sets the delay time; when synced, it sets the tempo.</li>
+    <li><strong>Twist:</strong> hold it for a performance swell. Repeats run away into oscillation, freeze, or bloom into a wash, depending on the type. Let go to return.</li>
+    <li><strong>Sync:</strong> the Sync knob locks the time to the song tempo (from your DAW, or the app's tempo box).</li>
+  </ul>
+</section>
+
+<section id="presets">
+  <h2>Presets</h2>
+  <ul>
+    <li><strong>Browse:</strong> search by name, effect or tag, filter by style, and click the star to keep favourites. Click to load; double-click to load and close.</li>
+    <li><strong>Save:</strong> <span class="ui">Save</span> stores the sound under a name in <code>Documents/OmniChain Presets</code>. Your presets appear under <span class="ui">Mine</span>.</li>
+    <li><strong>More menu:</strong> rename, delete, revert to the saved version, import and export preset files.</li>
+    <li><strong>Share:</strong> <span class="ui">More &gt; Export this preset to a file</span> makes a <code>.ocpreset</code> file. Factory-library captures and IRs are stored without your folder names, so the preset works on any computer with the library.</li>
+    <li><strong>Community presets:</strong> <span class="ui">More &gt; Community presets</span> opens the shared collection. Its page explains how to add yours.</li>
+  </ul>
+  <p>Presets keep everything: effects, knobs, files, routing, snapshots and modulation.</p>
+</section>
+
+<section id="undo">
+  <h2>Undo and A/B</h2>
+  <p><span class="ui">Undo</span> and <span class="ui">Redo</span> (<kbd>Ctrl</kbd>+<kbd>Z</kbd> and <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd>; <kbd>Cmd</kbd> on a Mac) go back through up to 100 changes. DAW automation doesn't fill the history.</p>
+  <p><span class="ui">B</span> makes a copy of the sound you're on. Change it, then flip between <span class="ui">A</span> and <span class="ui">B</span> to compare. <span class="ui">Copy</span> puts the sound you hear into the other one.</p>
+</section>
+
+<section id="snapshots">
+  <h2>Snapshots</h2>
+  <p>Up to eight variations of one preset, such as clean, crunch and lead. Switching only moves knobs, so it's instant and delay and reverb tails carry on through the change.</p>
+  <ul>
+    <li>Click an unused snapshot to start it as a copy of the one you're on, then change it.</li>
+    <li>Right-click a snapshot to rename it (up to 10 characters), copy the current sound into it, or clear it.</li>
+    <li>In a DAW, automate the <span class="ui">Snapshot</span> parameter. In the app, map footswitches to snapshots (see <a href="#midi">MIDI</a>).</li>
+  </ul>
+</section>
+
+<section id="routing">
+  <h2>Parallel routing</h2>
+  <p>Click <span class="ui">Route</span> and choose <span class="ui">Parallel A / B</span> to split part of the chain into two paths and merge them back. Use it for two amps panned left and right, a dry amp beside a fully wet delay and reverb, parallel compression, or bass with blended fuzz.</p>
+  <ol>
+    <li>Set where the chain <span class="ui">splits</span> and <span class="ui">merges</span>.</li>
+    <li>Click the slots between them to put each in path A or path B. Slots show a blue <em>PATH A</em> or orange <em>PATH B</em> tag.</li>
+    <li>Set each path's level and pan.</li>
+  </ol>
+  <p>Presets starting with <em>Parallel:</em> are ready-made examples.</p>
+</section>
+
+<section id="modulation">
+  <h2>Modulation</h2>
+  <p>Four modulators can move any knob in the chain on their own. Each moves up to two knobs, around the position you set: the knob stays your centre point.</p>
+  <figure><img src="img/modpanel.jpg" width="900" height="420" alt="The Modulation panel with four modulators" loading="lazy"><figcaption>The Modulation panel: an LFO, an envelope follower and a step pattern.</figcaption></figure>
+  <h3>Quick start</h3>
+  <p>Right-click a knob and choose <span class="ui">Modulate with Mod 1</span>. It starts as a slow LFO moving that knob a little. Open <span class="ui">Modulation</span> (bottom left) to shape it.</p>
+  <h3>Sources</h3>
+  <table>
+    <tr><th>Source</th><th>What it does</th><th>Settings</th></tr>
+    <tr><td>LFO</td><td>A steady wave, up and down.</td><td>Shape (sine, triangle, square, saw up, saw down), rate in Hz or synced to the tempo.</td></tr>
+    <tr><td>Envelope</td><td>Follows how hard you play: picking harder opens it up.</td><td>Sensitivity, attack, release.</td></tr>
+    <tr><td>Steps</td><td>An 8-step pattern. Draw the bars with the mouse.</td><td>Rate (one step per division when synced).</td></tr>
+    <tr><td>Random</td><td>Smooth random movement.</td><td>Rate.</td></tr>
+  </table>
+  <h3>Targets and depth</h3>
+  <p>Click a target button to choose a slot and knob. <span class="ui">Depth</span> sets how far it moves, as a share of the knob's whole range. Negative depth moves it the other way (an envelope that closes a filter as you play harder, for example). Switches like a type selector can't be modulated.</p>
+  <p>Synced modulators lock to your DAW's song position while it plays, so patterns line up with the bar. Modulation is saved with presets and projects, follows a slot when you move it, and is part of undo.</p>
+</section>
+
+<section id="live">
+  <h2>Live view</h2>
+  <figure><img src="img/live.jpg" width="1188" height="640" alt="Live view: eight large effect tiles, eight snapshot tiles and big preset arrows" loading="lazy"><figcaption>Live view, with two named snapshots.</figcaption></figure>
+  <p><span class="ui">Live view</span> (bottom left) turns the window into big tiles for the stage: one per slot to switch effects on and off, one per snapshot, and large preset arrows. Click <span class="ui">Close</span> to go back. It works with a touch screen, and anything a footswitch can do still works while it's open.</p>
+</section>
+
+<section id="app">
+  <h2>The app</h2>
+  <p>The standalone app adds a toolbar:</p>
+  <ul>
+    <li><span class="ui">Audio settings</span>: your interface, input, sample rate and buffer size. On Windows, choose your interface's ASIO driver for the lowest latency.</li>
+    <li><span class="ui">Input</span>: starts muted so laptop speakers can't feed back. Click to turn it on.</li>
+    <li><span class="ui">Tempo</span> and <span class="ui">Tap</span>: the tempo for synced effects. Click the number to type one.</li>
+    <li><span class="ui">Metronome</span> with its volume (not recorded).</li>
+    <li><span class="ui">Tuner</span>: mutes the output while open.</li>
+    <li><span class="ui">Record</span>: saves what you play, with effects, as a WAV in <code>Documents/OmniChain Recordings</code>.</li>
+    <li><span class="ui">MIDI</span>: your footswitch mappings.</li>
+  </ul>
+</section>
+
+<section id="midi">
+  <h2>MIDI footswitches</h2>
+  <p>In the app (and <em>OmniChain MIDI</em> in Logic and MainStage), any MIDI foot controller, keyboard or knob box can control OmniChain:</p>
+  <ol>
+    <li>Right-click the control: a power button, a knob, Tap, Twist, the Looper's buttons, the preset arrows, a snapshot, or Tap / Metronome / Tuner / Record.</li>
+    <li>Choose <span class="ui">MIDI learn</span>, then press the switch or move the pedal.</li>
+  </ol>
+  <ul>
+    <li><strong>Latching pedals</strong> (on with one press, off with the next): tick <span class="ui">Latching pedal</span> in the control's right-click menu.</li>
+    <li><strong>Program Change</strong> messages pick presets. Turn this off in the <span class="ui">MIDI</span> menu.</li>
+    <li>Mappings belong to your rig, not a preset, and are remembered.</li>
+    <li>Inside a DAW, use the DAW's own MIDI learn: every knob, switch and the Snapshot parameter can be automated.</li>
+  </ul>
+</section>
+
+<section id="quality">
+  <h2>Sound quality and CPU</h2>
+  <p><span class="ui">More &gt; Sound quality</span> sets how much drive and amp effects oversample:</p>
+  <table>
+    <tr><th>Setting</th><th>Use it for</th></tr>
+    <tr><td>Eco</td><td>Big live rigs on a slow laptop. Lightest on the CPU.</td></tr>
+    <tr><td>High</td><td>Playing. Clean and light.</td></tr>
+    <tr><td>Ultra</td><td>The cleanest drives and amps, for mixing and rendering. More CPU.</td></tr>
+    <tr><td>Auto (default)</td><td>High while you play, Ultra when your DAW renders.</td></tr>
+  </table>
+  <p>NAM captures use the most CPU. A full chain of built-in effects uses about 1 to 2% of one core.</p>
+</section>
+
+<section id="language">
+  <h2>Language</h2>
+  <p><span class="ui">More &gt; Language</span> switches between English and Japanese (日本語), or follows your computer. Menus, buttons, tips and effect descriptions are translated; effect and knob names stay in English, as on most gear.</p>
+  <figure><img src="img/japanese.jpg" width="1220" height="790" alt="OmniChain with its interface in Japanese" loading="lazy" lang="ja"><figcaption>The same window in Japanese.</figcaption></figure>
+</section>
+
+<section id="trouble">
+  <h2>Troubleshooting</h2>
+  <h3>The library's captures and IRs are missing</h3>
+  <p>Open a NAM slot's <span class="ui">Load</span> menu. If the library isn't found, it offers to download <code>OmniChain-Library.zip</code> or to pick the zip or folder you already have.</p>
+  <h3>Installer error 183</h3>
+  <p>An old, hand-copied OmniChain is in the way. Installers from 2.3.2 on fix this themselves. With an older one, close your DAW, delete the single file <code>OmniChain.vst3</code> in <code>C:\Program Files\Common Files\VST3</code> and run the installer again.</p>
+  <h3>"Error 5: Access is denied" when starting the installer</h3>
+  <p>Usually antivirus scanning the new file. Wait a minute and try again, or right-click the installer, choose <span class="ui">Properties</span>, tick <span class="ui">Unblock</span>, and run it again.</p>
+  <h3>"Windows protected your PC"</h3>
+  <p>Click <span class="ui">More info &gt; Run anyway</span>. This fades once the downloads are signed and better known.</p>
+  <h3>"Not a valid NAM model"</h3>
+  <p>The file is damaged or isn't a NAM capture. Download it again. OmniChain 2.3.3 and later load every current NAM type.</p>
+  <h3>No sound in the app</h3>
+  <p>Check that <span class="ui">Input</span> is on, the right input is chosen in <span class="ui">Audio settings</span>, and the <span class="ui">IN</span> meter moves when you play.</p>
+  <h3>Something else</h3>
+  <p>Open an issue on <a href="https://github.com/davepomerlo/omnichain/issues">GitHub</a> with your system, DAW and what happened.</p>
+</section>
+
+<section id="keys">
+  <h2>Shortcuts</h2>
+  <table>
+    <tr><th>Keys</th><th>Does</th></tr>
+    <tr><td><kbd>Ctrl</kbd>+<kbd>Z</kbd></td><td>Undo</td></tr>
+    <tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> or <kbd>Ctrl</kbd>+<kbd>Y</kbd></td><td>Redo</td></tr>
+    <tr><td><kbd>Shift</kbd> + drag</td><td>Fine knob moves</td></tr>
+    <tr><td>Double-click a knob</td><td>Reset it</td></tr>
+    <tr><td>Right-click</td><td>Modulation, MIDI learn, slot and snapshot menus</td></tr>
+  </table>
+  <p>On a Mac, use <kbd>Cmd</kbd> instead of <kbd>Ctrl</kbd>.</p>
+</section>
+</main>
+</div>
+
+<footer>
+  <div class="wrap">OmniChain is free and open source (GPLv3). <a href="./">Download page</a>. <a href="https://github.com/davepomerlo/omnichain">Source code on GitHub</a>.</div>
+</footer>
+</body>
+</html>

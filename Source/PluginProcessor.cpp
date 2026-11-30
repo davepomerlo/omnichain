@@ -262,6 +262,7 @@ void OmniChainProcessor::setStateInformation (const void* data, int sizeInBytes)
             engine.trails = (bool) apvts.state.getProperty ("trails", true);
             quality = jlimit (0, 3, (int) apvts.state.getProperty ("quality", 3));
             pushRoutingToEngine();
+            pushModsToEngine();
             activeSnap = snapParamIndex();
             abActive = jlimit (0, 1, (int) apvts.state.getProperty ("abActive", 0));
             abSlots[0] = abSlots[1] = ValueTree();
@@ -516,6 +517,81 @@ void OmniChainProcessor::pushRoutingToEngine()
     engine.setRouting (r.split, r.merge, r.lanes, oc::dbToGain (r.levelA), oc::dbToGain (r.levelB), r.panA, r.panB);
 }
 
+// ------------------------------------------------------------------ modulation
+const char* const OmniChainProcessor::kModSources[5] = { "Off", "LFO", "Envelope", "Steps", "Random" };
+const char* const OmniChainProcessor::kModShapes[5]  = { "Sine", "Triangle", "Square", "Saw up", "Saw down" };
+
+OmniChainProcessor::ModDef OmniChainProcessor::getMod (int i) const
+{
+    ModDef d;
+    const auto mods = apvts.state.getChildWithName ("Mods");
+    const auto t = mods.getChildWithProperty ("i", i);
+    if (! t.isValid()) return d;
+    d.source = jlimit (0, 4, (int) t.getProperty ("src", 0));
+    d.shape = jlimit (0, 4, (int) t.getProperty ("shape", 0));
+    d.sync = jlimit (0, oc::kNumSync, (int) t.getProperty ("sync", 0));
+    d.rateHz = jlimit (0.01f, 40.0f, (float) (double) t.getProperty ("rate", 1.0));
+    d.attackMs = jlimit (1.0f, 2000.0f, (float) (double) t.getProperty ("att", 10.0));
+    d.releaseMs = jlimit (5.0f, 5000.0f, (float) (double) t.getProperty ("rel", 250.0));
+    d.sens = jlimit (0.0f, 1.0f, (float) (double) t.getProperty ("sens", 0.5));
+    StringArray st; st.addTokens (t.getProperty ("steps").toString(), ",", "");
+    for (int k = 0; k < 8 && k < st.size(); ++k) d.steps[k] = jlimit (0.0f, 1.0f, st[k].getFloatValue());
+    for (int k = 0; k < 2; ++k)
+    {
+        const String n (k + 1);
+        d.tSlot[k] = jlimit (-1, oc::kNumSlots - 1, (int) t.getProperty ("slot" + n, -1));
+        d.tKnob[k] = jlimit (0, oc::kParamsPerSlot - 1, (int) t.getProperty ("knob" + n, 0));
+        d.depth[k] = jlimit (-1.0f, 1.0f, (float) (double) t.getProperty ("depth" + n, 0.5));
+    }
+    return d;
+}
+
+void OmniChainProcessor::setMod (int i, const ModDef& d)
+{
+    if (! isPositiveAndBelow (i, oc::Engine::kNumMods)) return;
+    auto mods = apvts.state.getOrCreateChildWithName ("Mods", nullptr);
+    auto t = mods.getChildWithProperty ("i", i);
+    if (! t.isValid()) { t = ValueTree ("Mod"); t.setProperty ("i", i, nullptr); mods.appendChild (t, nullptr); }
+    t.setProperty ("src", d.source, nullptr); t.setProperty ("shape", d.shape, nullptr); t.setProperty ("sync", d.sync, nullptr);
+    t.setProperty ("rate", d.rateHz, nullptr); t.setProperty ("att", d.attackMs, nullptr); t.setProperty ("rel", d.releaseMs, nullptr);
+    t.setProperty ("sens", d.sens, nullptr);
+    StringArray st; for (float v : d.steps) st.add (String (v, 3));
+    t.setProperty ("steps", st.joinIntoString (","), nullptr);
+    for (int k = 0; k < 2; ++k)
+    {
+        const String n (k + 1);
+        t.setProperty ("slot" + n, d.tSlot[k], nullptr); t.setProperty ("knob" + n, d.tKnob[k], nullptr); t.setProperty ("depth" + n, d.depth[k], nullptr);
+    }
+    pushModsToEngine();
+}
+
+void OmniChainProcessor::clearMods()
+{
+    apvts.state.removeChild (apvts.state.getChildWithName ("Mods"), nullptr);
+    pushModsToEngine();
+}
+
+void OmniChainProcessor::pushModsToEngine()
+{
+    for (int i = 0; i < oc::Engine::kNumMods; ++i)
+    {
+        const auto d = getMod (i);
+        auto& m = engine.mods[i];
+        m.shape = d.shape; m.sync = d.sync; m.rateHz = d.rateHz; m.attackMs = d.attackMs; m.releaseMs = d.releaseMs; m.sens = d.sens;
+        for (int k = 0; k < 8; ++k) m.steps[k] = d.steps[k];
+        for (int k = 0; k < 2; ++k) { m.tSlot[k] = d.tSlot[k]; m.tKnob[k] = d.tKnob[k]; m.depth[k] = d.depth[k]; }
+        m.source = d.source;                             // last: the engine only reads a modulator once it's on
+    }
+}
+
+String OmniChainProcessor::describeModTarget (int slot, int knob)
+{
+    if (! isPositiveAndBelow (slot, oc::kNumSlots)) return "None";
+    const auto& info = oc::getInfo (getSlotType (slot));
+    const char* kn = isPositiveAndBelow (knob, oc::kParamsPerSlot) ? info.params[knob].name : nullptr;
+    return String (slot + 1) + " " + String (info.name) + ": " + (kn ? String (kn) : String ("(no knob)"));
+}
+
 // ------------------------------------------------------------------ undo / redo, A/B
 ValueTree OmniChainProcessor::captureSound()
 {
@@ -532,13 +608,15 @@ ValueTree OmniChainProcessor::captureSound()
         t.setProperty ("res" + String (s + 1) + "b", getSlotFileB (s).getFullPathName(), nullptr);
     }
     for (auto* k : kRtProps) if (st.hasProperty (k)) t.setProperty (k, st.getProperty (k), nullptr);
+    if (auto m = st.getChildWithName ("Mods"); m.isValid()) t.appendChild (m.createCopy(), nullptr);
     return t;
 }
 
 String OmniChainProcessor::soundSignature (const ValueTree& t)
 {
     String sig;
-    for (int i = 0; i < t.getNumChildren(); ++i) { const auto c = t.getChild (i); sig << c.getProperty ("id").toString() << '=' << String ((double) c.getProperty ("value"), 4) << ';'; }
+    if (auto m = t.getChildWithName ("Mods"); m.isValid()) sig << m.toXmlString (XmlElement::TextFormat().singleLine());
+    for (int i = 0; i < t.getNumChildren(); ++i) { const auto c = t.getChild (i); if (! c.hasProperty ("id")) continue; sig << c.getProperty ("id").toString() << '=' << String ((double) c.getProperty ("value"), 4) << ';'; }
     for (int s = 0; s < oc::kNumSlots; ++s) sig << t.getProperty ("res" + String (s + 1)).toString() << '|' << t.getProperty ("res" + String (s + 1) + "b").toString() << ';';
     for (auto* k : kRtProps) sig << t.getProperty (k).toString() << ';';
     return sig;
@@ -550,6 +628,9 @@ void OmniChainProcessor::applySound (const ValueTree& t)
     if (! t.isValid()) return;
     for (auto* k : kRtProps) { if (t.hasProperty (k)) apvts.state.setProperty (k, t.getProperty (k), nullptr); else apvts.state.removeProperty (k, nullptr); }
     pushRoutingToEngine();
+    apvts.state.removeChild (apvts.state.getChildWithName ("Mods"), nullptr);
+    if (auto m = t.getChildWithName ("Mods"); m.isValid()) apvts.state.appendChild (m.createCopy(), nullptr);
+    pushModsToEngine();
     int oldType[oc::kNumSlots]; String oldA[oc::kNumSlots], oldB[oc::kNumSlots];
     for (int s = 0; s < oc::kNumSlots; ++s) { oldType[s] = getSlotType (s); oldA[s] = getSlotFile (s).getFullPathName(); oldB[s] = getSlotFileB (s).getFullPathName(); }
     for (int i = 0; i < t.getNumChildren(); ++i)
@@ -565,7 +646,7 @@ void OmniChainProcessor::applySound (const ValueTree& t)
         if (! oc::typeUsesResource (type)) { if (oc::typeUsesResource (oldType[s])) engine.setSlotResource (s, nullptr); slotError[s].clear(); continue; }
         if (type == oldType[s] && a == oldA[s] && b == oldB[s]) continue;
         if (a.isEmpty()) { engine.setSlotResource (s, nullptr); slotError[s].clear(); }
-        else if (! loadSlotFile (s, resolveLibraryFile (File (a)))) { engine.setSlotResource (s, nullptr); setSlotPath (s, a); }
+        else if (! loadSlotFile (s, resolveLibraryFile (savedPathToFile (a)))) { engine.setSlotResource (s, nullptr); setSlotPath (s, a); }
     }
 }
 
@@ -685,6 +766,16 @@ void OmniChainProcessor::moveSlot (int from, int to)
     for (int s = 0; s < oc::kNumSlots; ++s) { setSlotPath (s, paths[s]); setSlotPathB (s, pathsB[s]); slotError[s] = errs[s]; }
     for (int s = 0; s < oc::kNumSlots; ++s)
         for (int j = 0; j < kNumSlotParamIds; ++j) setParamValue (param (s, kSlotParamIds[j]), v[(size_t) s][(size_t) j]);
+    // modulation targets follow their effect to its new place
+    Array<int> where; for (int s = 0; s < oc::kNumSlots; ++s) where.add (s);
+    where.move (from, to);                               // where[newIndex] = oldIndex
+    for (int m = 0; m < oc::Engine::kNumMods; ++m)
+    {
+        auto d = getMod (m); bool changed = false;
+        for (int t = 0; t < 2; ++t)
+            if (d.tSlot[t] >= 0) { const int ni = where.indexOf (d.tSlot[t]); if (ni != d.tSlot[t]) { d.tSlot[t] = ni; changed = true; } }
+        if (changed) setMod (m, d);
+    }
 }
 
 void OmniChainProcessor::copySlot (int from, int to)
@@ -731,6 +822,7 @@ void OmniChainProcessor::applyPreset (const PresetDef& p)
     r.parallel = p.split >= 0;
     if (r.parallel) { r.split = p.split; r.merge = p.merge; r.lanes = p.lanes; r.levelA = p.levelA; r.levelB = p.levelB; r.panA = p.panA; r.panB = p.panB; }
     setRouting (r);
+    clearMods();
     clearSnapshots();                                    // factory presets start with one snapshot
     currentPresetName = p.name;
     markClean();
@@ -749,6 +841,9 @@ bool OmniChainProcessor::savePresetFile (const File& f)
     auto state = apvts.copyState();
     state.setProperty ("presetName", f.getFileNameWithoutExtension(), nullptr);
     state.setProperty ("formatVersion", kStateFormat, nullptr);
+    for (int s = 0; s < oc::kNumSlots; ++s)
+        for (const String k : { "res" + String (s + 1), "res" + String (s + 1) + "b" })
+            if (state.hasProperty (k) && state.getProperty (k).toString().isNotEmpty()) state.setProperty (k, portablePath (savedPathToFile (state.getProperty (k).toString())), nullptr);
     auto xml = state.createXml();
     if (xml == nullptr || ! xml->writeTo (f)) return false;
     currentPresetName = f.getFileNameWithoutExtension();
@@ -777,6 +872,9 @@ bool OmniChainProcessor::loadPresetFile (const File& f)
     pushRoutingToEngine();
     apvts.state.removeChild (apvts.state.getChildWithName ("Snapshots"), nullptr);
     if (auto sn = tree.getChildWithName ("Snapshots"); sn.isValid()) apvts.state.appendChild (sn.createCopy(), nullptr);
+    apvts.state.removeChild (apvts.state.getChildWithName ("Mods"), nullptr);
+    if (auto m = tree.getChildWithName ("Mods"); m.isValid()) apvts.state.appendChild (m.createCopy(), nullptr);
+    pushModsToEngine();
     activeSnap = snapParamIndex();
     migrateOldState ((int) tree.getProperty ("formatVersion", 1));
     reloadResourcesFromState();
@@ -796,16 +894,35 @@ void OmniChainProcessor::setSlotPathB (int slot, const String& path)
     apvts.state.setProperty ("res" + String (slot + 1) + "b", path, nullptr);
 }
 
+// Paths are stored as full paths, except factory-library files in presets: "OmniChain Library/IR/...", so a preset
+// works on any computer (and shared presets don't carry your user name).
+File OmniChainProcessor::savedPathToFile (const String& p)
+{
+    if (p.isEmpty()) return {};
+    if (p.startsWith ("OmniChain Library/"))
+    {
+        const auto lib = getLibraryFolder();
+        const auto rest = p.fromFirstOccurrenceOf ("/", false, false);
+        return lib.isDirectory() ? lib.getChildFile (rest) : File::getSpecialLocation (File::userDocumentsDirectory).getChildFile (p);
+    }
+    return File (p);
+}
+
+String OmniChainProcessor::portablePath (const File& f)
+{
+    const auto lib = getLibraryFolder();
+    if (f != File() && lib.isDirectory() && f.isAChildOf (lib)) return "OmniChain Library/" + f.getRelativePathFrom (lib).replaceCharacter ('\\', '/');
+    return f.getFullPathName();
+}
+
 File OmniChainProcessor::getSlotFileB (int slot) const
 {
-    const auto p = apvts.state.getProperty ("res" + String (slot + 1) + "b").toString();
-    return p.isEmpty() ? File() : File (p);
+    return savedPathToFile (apvts.state.getProperty ("res" + String (slot + 1) + "b").toString());
 }
 
 File OmniChainProcessor::getSlotFile (int slot) const
 {
-    const auto p = apvts.state.getProperty ("res" + String (slot + 1)).toString();
-    return p.isEmpty() ? File() : File (p);
+    return savedPathToFile (apvts.state.getProperty ("res" + String (slot + 1)).toString());
 }
 
 void OmniChainProcessor::clearSlotResource (int slot)

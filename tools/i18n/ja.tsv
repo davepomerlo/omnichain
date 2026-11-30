@@ -1,0 +1,333 @@
+# OmniChain UI in Japanese. One line per string: English<TAB>Japanese. "#" stands for any number (it is put back).
+# Effect names and knob names stay in English on purpose, as on most Japanese gear. Edit freely; run tools/i18n/gen.py.
+Undo	元に戻す
+Redo	やり直す
+Copy	コピー
+Browse	ブラウズ
+Route	ルート
+Save	保存
+More	その他
+Load	読み込み
+Close	閉じる
+Cancel	キャンセル
+Delete	削除
+Rename	名前を変更
+Rename...	名前を変更...
+Replace	置き換え
+Remove	削除
+Done	完了
+Name	名前
+None	なし
+Clear	クリア
+Custom	カスタム
+Factory	ファクトリー
+Mine	マイプリセット
+All	すべて
+Favourites	お気に入り
+Snapshots	スナップショット
+Modulation	モジュレーション
+Live view	ライブビュー
+Tap	タップ
+Twist	ツイスト
+Tuner	チューナー
+Metronome	メトロノーム
+Record	録音
+Recordings	録音フォルダ
+Input	入力
+Input: muted	入力: ミュート
+Input: on	入力: オン
+Audio settings	オーディオ設定
+MIDI devices	MIDIデバイス
+INPUT	INPUT
+OUTPUT	OUTPUT
+MIX	MIX
+ON	オン
+OFF	オフ
+BYPASSED	バイパス中
+PATH A	パスA
+PATH B	パスB
+Path A	パスA
+Path B	パスB
+One chain	1本のチェーン
+Parallel A / B	パラレル A / B
+Split	分岐
+Merge	合流
+Signal routing	信号のルーティング
+Sound quality	音質
+Play	再生
+Stop	停止
+Overdub	オーバーダブ
+Overdubbing	オーバーダブ中
+Recording	録音中
+Playing	再生中
+Stopped	停止中
+Stop dub	ダブ停止
+Close loop	ループを閉じる
+Record new	新規録音
+Empty: press Record	空: 録音を押してください
+Erase the loop	ループを消去
+Undo the last overdub (press again to redo)	最後のオーバーダブを取り消し（もう一度押すとやり直し）
+Record, then close the loop, then overdub. A MIDI footswitch on the Footswitch knob does the same: double-tap stops, hold 1 s undoes.	録音してループを閉じ、オーバーダブします。Footswitchノブに割り当てたMIDIフットスイッチでも同じ操作ができます（ダブルタップで停止、1秒長押しで取り消し）。
+Free (Hz)	フリー (Hz)
+Sync #/#	同期 #/#
+Sync #/#D	同期 #/#D
+Sync #/#T	同期 #/#T
+Rate	レート
+Depth	深さ
+Attack	アタック
+Release	リリース
+Sensitivity	感度
+Off	オフ
+LFO	LFO
+Envelope	エンベロープ
+Steps	ステップ
+Random	ランダム
+Sine	サイン
+Triangle	三角
+Square	矩形
+Saw up	ノコギリ（上昇）
+Saw down	ノコギリ（下降）
+Mod #	Mod #
+Target #: none	ターゲット #: なし
+Modulate with Mod # (starts as a slow LFO)	Mod # でモジュレーション（ゆっくりしたLFOで開始）
+Modulate with Mod # (LFO)	Mod # でモジュレーション（LFO）
+Modulate with Mod # (Envelope)	Mod # でモジュレーション（エンベロープ）
+Modulate with Mod # (Steps)	Mod # でモジュレーション（ステップ）
+Modulate with Mod # (Random)	Mod # でモジュレーション（ランダム）
+Stop Mod # (LFO) moving this knob	Mod #（LFO）をこのノブから外す
+Stop Mod # (Envelope) moving this knob	Mod #（エンベロープ）をこのノブから外す
+Stop Mod # (Steps) moving this knob	Mod #（ステップ）をこのノブから外す
+Stop Mod # (Random) moving this knob	Mod #（ランダム）をこのノブから外す
+Stop Mod # (off) moving this knob	Mod #（オフ）をこのノブから外す
+(switches can't be modulated)	（スイッチはモジュレーションできません）
+Each modulator moves up to two knobs around where you set them. Right-click any knob for a quick assign.	各モジュレーターは設定した位置を中心に最大2つのノブを動かします。ノブを右クリックするとすぐに割り当てられます。
+LFO: a steady wave.  Envelope: follows how hard you play.  Steps: an 8-step pattern.  Random: smooth random changes.	LFO: 一定の波形。エンベロープ: 弾く強さに追従。ステップ: 8ステップのパターン。ランダム: なめらかなランダム変化。
+Free running in Hz, or locked to the tempo (one cycle per division; Steps: one step per division)	Hz で自由に動かすか、テンポに同期（1周期 = 1音符。ステップは1ステップ = 1音符）
+The knob this modulator moves (you can also right-click any knob)	このモジュレーターが動かすノブ（ノブを右クリックしても設定できます）
+Modulation: LFOs, an envelope follower, step sequences and random movement for any knob	モジュレーション: LFO、エンベロープフォロワー、ステップシーケンス、ランダムで好きなノブを動かします
+Live view: big tiles to switch effects, snapshots and presets on stage	ライブビュー: ステージ向けの大きなタイルでエフェクト、スナップショット、プリセットを切り替え
+Drag a slot header to reorder  |  right-click a header for effect patches, a knob for modulation  |  drop .nam / .wav / presets onto the window	スロットの見出しをドラッグで並べ替え  |  見出しの右クリックでエフェクトパッチ、ノブの右クリックでモジュレーション  |  .nam / .wav / プリセットはウィンドウにドロップ
+Undo the last change (Ctrl+Z / Cmd+Z)	直前の変更を元に戻す（Ctrl+Z / Cmd+Z）
+Redo (Ctrl+Shift+Z or Ctrl+Y)	やり直す（Ctrl+Shift+Z または Ctrl+Y）
+A/B compare: sound A	A/B比較: サウンドA
+A/B compare: sound B (starts as a copy of A - change it, then flip between them)	A/B比較: サウンドB（最初はAのコピー。変更してから切り替えて比べます）
+Copy the sound you hear now to the other A/B slot	今のサウンドをもう一方のA/Bスロットにコピー
+Browse presets: search, tags, favourites and your own	プリセットを探す: 検索、タグ、お気に入り、自作プリセット
+Signal routing: one chain, or split into two parallel paths (dual amps, wet/dry, parallel compression)	信号のルーティング: 1本のチェーン、または2つのパラレルパスに分岐（デュアルアンプ、ウェット/ドライ、パラレルコンプ）
+Click to move this slot between path A and path B	クリックでこのスロットをパスAとパスBの間で移動
+before slot #	スロット # の前
+after slot #	スロット # の後
+Snapshot #: click to switch (delay and reverb tails carry on). Right-click to rename, copy or clear. A new snapshot starts as a copy of the one you're on.	スナップショット #: クリックで切り替え（ディレイとリバーブの余韻は続きます）。右クリックで名前変更、コピー、クリア。新しいスナップショットは今のもののコピーから始まります。
+Rename snapshot	スナップショットの名前を変更
+Name (up to 10 characters):	名前（10文字まで）:
+Copy the sound you hear into this snapshot	今のサウンドをこのスナップショットにコピー
+Clear (it will start as a copy next time)	クリア（次回はコピーから始まります）
+MIDI learn: press a footswitch for this snapshot	MIDIラーン: このスナップショット用のフットスイッチを押す
+Save this sound by name (it appears in the preset list)	このサウンドに名前を付けて保存（プリセット一覧に表示されます）
+Rename, delete, import or export presets; delay trails and NAM CPU settings	プリセットの名前変更、削除、読み込み、書き出し。ディレイのトレイルとNAMのCPU設定
+Window size (you can also drag the bottom-right corner)	ウィンドウサイズ（右下の角をドラッグしても変更できます）
+Size #%	サイズ #%
+Save preset	プリセットを保存
+Save as a new preset...	新しいプリセットとして保存...
+Give this sound a name. It's saved in Documents > OmniChain Presets and appears in the preset list.	このサウンドに名前を付けてください。ドキュメント > OmniChain Presets に保存され、プリセット一覧に表示されます。
+Replace preset?	プリセットを置き換えますか？
+Delete preset?	プリセットを削除しますか？
+Rename preset	プリセットの名前を変更
+New name:	新しい名前:
+Rename this preset...	このプリセットの名前を変更...
+Delete this preset	このプリセットを削除
+Revert to saved version	保存した状態に戻す
+Export preset	プリセットを書き出す
+Export this preset to a file...	このプリセットをファイルに書き出す...
+Import preset file...	プリセットファイルを読み込む...
+Import OmniChain preset	OmniChainプリセットを読み込む
+Open presets folder	プリセットフォルダを開く
+Open effect patches folder	エフェクトパッチのフォルダを開く
+Open the factory library folder	ファクトリーライブラリのフォルダを開く
+Delay & reverb trails after bypass	バイパス後もディレイとリバーブの余韻を残す
+NAM: run A2 captures at their Lite size (less CPU)	NAM: A2キャプチャをLiteサイズで動かす（CPU負荷減）
+Eco: lightest on the CPU, for big live rigs	エコ: CPU負荷が最も軽い（大きなライブリグ向け）
+High: clean, low CPU	ハイ: クリーンで低CPU
+Ultra: cleanest drives and amps, more CPU	ウルトラ: 最もクリーンな歪みとアンプ（CPU負荷大）
+Auto: High while playing, Ultra when your DAW renders	オート: 演奏中はハイ、DAWの書き出し時はウルトラ
+Couldn't save	保存できませんでした
+Saved	保存しました
+Language	言語
+Factory library ready	ファクトリーライブラリ: 準備完了
+Factory library not found: set it up from a NAM slot's Load menu	ファクトリーライブラリが見つかりません: NAMスロットの読み込みメニューから設定してください
+Factory library (# captures + # IRs): not found	ファクトリーライブラリ（キャプチャ # 個 + IR # 個）: 見つかりません
+Library not installed	ライブラリ未インストール
+Downloads	ダウンロード
+Downloads folder to watch for captures: 	キャプチャを探すダウンロードフォルダ:
+Folder where your browser saves downloads	ブラウザがダウンロードを保存するフォルダ
+Community presets	コミュニティプリセット
+User manual	ユーザーマニュアル
+Choose the effect for this slot	このスロットのエフェクトを選ぶ
+Bypass on / off	バイパス オン / オフ
+Move earlier in the chain	チェーンの前へ移動
+Move later in the chain	チェーンの後ろへ移動
+Move to start of chain	チェーンの先頭へ移動
+Move to end of chain	チェーンの最後へ移動
+Duplicate into next empty slot	次の空きスロットに複製
+Clear slot	スロットをクリア
+Reset parameters	パラメーターをリセット
+Save effect patch...	エフェクトパッチを保存...
+Save effect patch	エフェクトパッチを保存
+Load effect patch	エフェクトパッチを読み込む
+Empty slot - pick an effect.	空のスロット - エフェクトを選んでください。
++  pick an effect above	+  上でエフェクトを選ぶ
+or drop a slot, a .wav IR or a .nam model here	またはスロット、.wav IR、.nam モデルをここにドロップ
+Load a NAM model	NAMモデルを読み込む
+Load a cabinet impulse response	キャビネットのインパルスレスポンスを読み込む
+Pick from the factory library or your own files, browse TONE3000, or import downloads (you can also drag a file onto this slot)	ファクトリーライブラリや自分のファイルから選ぶ、TONE3000をブラウズ、ダウンロードを読み込む（ファイルをこのスロットにドラッグしてもOK）
+Pick from the factory library or load your own file (you can also drag a file onto this slot)	ファクトリーライブラリから選ぶか自分のファイルを読み込む（ファイルをこのスロットにドラッグしてもOK）
+Previous file in the same folder	同じフォルダの前のファイル
+Next file in the same folder	同じフォルダの次のファイル
+Factory library: amp and pedal captures	ファクトリーライブラリ: アンプとペダルのキャプチャ
+Factory library: impulse responses	ファクトリーライブラリ: インパルスレスポンス
+Your captures	自分のキャプチャ
+Your IRs	自分のIR
+Browse for your own file...	自分のファイルを探す...
+Blend a second IR (B)...	2つ目のIR (B) をブレンド...
+Second impulse response to blend (B)	ブレンドする2つ目のインパルスレスポンス (B)
+Remove the second IR (B)	2つ目のIR (B) を外す
+Browse TONE3000 (opens your browser)	TONE3000をブラウズ（ブラウザが開きます）
+TONE3000: download by hand, play offline	TONE3000: 手動でダウンロードしてオフラインで使用
+Import files by hand (.nam / .wav / .zip)...	ファイルを手動で読み込む（.nam / .wav / .zip）...
+Import captures or impulse responses	キャプチャまたはインパルスレスポンスを読み込む
+Ignore these downloads	これらのダウンロードを無視
+Nothing to import	読み込むものがありません
+No .nam captures or .wav impulse responses were found in what you picked.	選んだ中に .nam キャプチャや .wav インパルスレスポンスが見つかりませんでした。
+Download it (OmniChain-Library.zip, 10 MB), then come back here	ダウンロード（OmniChain-Library.zip、10 MB）してからここに戻ってください
+I have it: pick the zip or the OmniChain Library folder...	持っています: zip または OmniChain Library フォルダを選ぶ...
+Pick OmniChain-Library.zip, the OmniChain download zip, or the OmniChain Library folder	OmniChain-Library.zip、OmniChainのダウンロードzip、または OmniChain Library フォルダを選んでください
+Start now	今すぐ開始
+Click to type an exact value (units like ms, s, kHz, dB or % are understood)	クリックして正確な値を入力（ms、s、kHz、dB、% などの単位も使えます）
+Click to type: a time (375, 375 ms, 1.25 s), a division (1/8D) or a tempo (92.5 bpm)	クリックして入力: 時間（375、375 ms、1.25 s）、音符（1/8D）、テンポ（92.5 bpm）
+Tap two or more times. Free time: sets the delay time. Synced: sets the tempo (or the time, when your DAW owns the tempo).	2回以上タップ。フリー時: ディレイタイムを設定。同期時: テンポを設定（DAWがテンポを管理しているときは時間）。
+Hold for a performance swell: repeats run away into oscillation, freeze (Reverse, Glitch, Ping-Pong) or bloom into a wash (Crystal, Shimmer, Echo + Verb, Warp). Release to let go.	押している間、演奏用のうねり: リピートが発振する、フリーズする（Reverse、Glitch、Ping-Pong）、または音の洪水に広がる（Crystal、Shimmer、Echo + Verb、Warp）。離すと戻ります。
+Tap four times in time to set the tempo for synced delays, tremolos, glitches and arps	リズムに合わせて4回タップすると、同期するディレイ、トレモロ、グリッチ、アルペジオのテンポを設定
+Song tempo for tempo-synced effects. Click the number to type an exact tempo, e.g. 92.5	テンポ同期エフェクト用の曲のテンポ。数字をクリックすると正確なテンポを入力できます（例: 92.5）
+Metronome volume	メトロノームの音量
+Record what you play (with all effects) to a WAV file in Documents/OmniChain Recordings	演奏を（エフェクト込みで）WAVファイルに録音。保存先: ドキュメント/OmniChain Recordings
+Turn your guitar input on or off. It starts muted to avoid feedback through laptop speakers.	ギター入力のオン/オフ。ノートPCのスピーカーでのハウリングを防ぐため、最初はミュートです。
+Choose your audio interface, inputs, sample rate and buffer size (smaller buffer = lower latency)	オーディオインターフェース、入力、サンプルレート、バッファサイズを選択（バッファが小さいほど低レイテンシー）
+Output is muted while the tuner is on. Click anywhere here or press Tuner again to close.	チューナー使用中は出力がミュートされます。ここをクリックするか、もう一度チューナーを押すと閉じます。
+Play a single open string	開放弦を1本弾いてください
+Waiting for your first note...	最初の音を待っています...
+MIDI	MIDI
+MIDI footswitches and pedals	MIDIフットスイッチとペダル
+MIDI footswitches and pedals...	MIDIフットスイッチとペダル...
+MIDI footswitches and expression pedals: see and change your mappings. To map: right-click any knob or button.	MIDIフットスイッチとエクスプレッションペダル: 割り当ての確認と変更。割り当てるには、ノブやボタンを右クリック。
+MIDI devices: Audio settings...	MIDIデバイス: オーディオ設定...
+MIDI learn: move an expression pedal or knob	MIDIラーン: エクスプレッションペダルかノブを動かす
+MIDI learn: press a footswitch	MIDIラーン: フットスイッチを押す
+Forget this MIDI mapping	このMIDI割り当てを削除
+Latching pedal (sends on / off on alternate presses)	ラッチ式ペダル（押すたびにオン/オフを交互に送信）
+Latching pedal (on / off on alternate presses)	ラッチ式ペダル（押すたびにオン/オフ）
+Learn again	もう一度ラーン
+Remove all mappings	すべての割り当てを削除
+No mappings yet	まだ割り当てがありません
+To map one: right-click any knob or button, choose MIDI learn, then press the switch	割り当てるには: ノブやボタンを右クリックし、MIDIラーンを選んでからスイッチを押します
+Program Change messages pick presets	プログラムチェンジでプリセットを選ぶ
+Click to cancel MIDI learn	クリックでMIDIラーンを中止
+Search presets, effects or tags...	プリセット、エフェクト、タグを検索...
+Dynamics	ダイナミクス
+Drive & Amp	ドライブ & アンプ
+Filter & EQ	フィルター & EQ
+Time & Space	空間系
+Creative & Lo-Fi	クリエイティブ & ローファイ
+Utility	ユーティリティ
+Hysteresis gate with hold - kills hum between notes.	ヒステリシスとホールド付きのゲート。音と音の間のハムノイズを消します。
+Clean VCA to opto-style glue; Character adds program release + warmth. Lower Mix for parallel compression.	クリーンなVCAからオプト風のまとまりまで。Characterでプログラム依存のリリースと暖かさを追加。Mixを下げるとパラレルコンプに。
+Level-independent attack / sustain designer.	音量に左右されないアタック / サステインの調整。
+Zero-lookahead brickwall limiter and soft clipper.	先読みなしのブリックウォールリミッターとソフトクリッパー。
+Auto volume swell on every new note (violin / Slow Gear style).	新しい音ごとに自動でボリュームを立ち上げます（バイオリン奏法 / Slow Gear風）。
+Mid-hump screamer with clean blend for transparent drive.	中域が持ち上がるスクリーマー系。クリーンブレンドで透明感のあるドライブ。
+Six voicings from Rat to HM chainsaw, 8x oversampled. Bias = dying-battery sputter.	RatからHMのチェーンソーまで6つのボイシング、8倍オーバーサンプリング。Biasで電池切れのようなブチブチ音。
+Five amp voicings, 4x oversampled tube stages, sagging power amp, built-in cab.	5つのアンプボイシング、4倍オーバーサンプリングの真空管段、サグするパワーアンプ、キャビネット内蔵。
+Saturation, head bump, wow, flutter, hiss and worn-tape dropouts.	サチュレーション、ヘッドバンプ、ワウ、フラッター、ヒスノイズ、劣化テープのドロップアウト。
+Low cut, low shelf, sweepable mid, high shelf, high cut.	ローカット、ローシェルフ、可変ミッド、ハイシェルフ、ハイカット。
+Pick-sensitive auto-wah (Mu-Tron style).	ピッキングに反応するオートワウ（Mu-Tron風）。
+Saturating 4-pole ladder filter with LFO.	LFO付き、サチュレーションする4ポールのラダーフィルター。
+Formant vowel filter - morph A-E-I-O-U by knob, LFO or picking dynamics.	フォルマントの母音フィルター。ノブ、LFO、ピッキングの強さで A-E-I-O-U を変化。
+Lush 1-4 voice stereo chorus.	豊かな1〜4ボイスのステレオコーラス。
+Jet flanger with +/- feedback and tempo-synced sweeps.	+/- フィードバックとテンポ同期スイープのジェットフランジャー。
+2 to 12 stage phaser with feedback.	フィードバック付き、2〜12段のフェイザー。
+Sine-to-square tremolo, auto-pan and harmonic (brownface) mode, tempo-syncable.	サインから矩形までのトレモロ、オートパン、ハーモニック（ブラウンフェイス）モード。テンポ同期可能。
+Lamp-driven staggered phaser - the Machine Gun sound.	ランプで駆動するずらしたフェイザー。「Machine Gun」のサウンド。
+Horn + drum rotary cabinet with realistic spin-up / spin-down.	ホーンとドラムのロータリーキャビネット。リアルな回転の加速 / 減速。
+Ring mod with carrier LFO - bells, robots, chaos.	キャリアLFO付きリングモジュレーター。ベル、ロボット、カオス。
+Analog-style -1/-2 octave tracker plus octave-up fuzz.	アナログ風の -1 / -2 オクターブとオクターブアップ・ファズ。
+Two-voice harmonizer / whammy. Feedback = endless spiral.	2ボイスのハーモナイザー / ワーミー。Feedbackで終わりのない螺旋に。
+15 pedal-style echo types up to 10 s. Tap tempo, hold Twist to run away.	ペダル風エコー15タイプ、最大10秒。タップテンポ、Twistを押し続けると発振。
+8-line modulated FDN - room to infinite hall, with octave shimmer.	8ラインのモジュレーションFDN。ルームから無限のホールまで、オクターブシマー付き。
+Dispersive spring tank - surf drip and boing.	分散するスプリングタンク。サーフの水滴音と「ボイン」。
+Bit depth and sample-rate reduction with clock jitter.	クロックジッター付きのビット深度とサンプルレートの削減。
+Tempo-locked random stutter, reverse and tape-stop machine.	テンポに同期するランダムなスタッター、リバース、テープストップ。
+Scatters pitched / reversed grains of your playing into a cloud.	演奏をピッチ変化 / 逆再生した粒にして雲のように散らします。
+Mid/side width, mono-bass, Haas widening and pan.	ミッド/サイドの幅、低域のモノラル化、ハース効果の広がりとパン。
+Load any cabinet impulse response (.wav), or blend two - zero-latency convolution.	好きなキャビネットのインパルスレスポンス（.wav）を読み込み、2つのブレンドも可能。ゼロレイテンシーのコンボリューション。
+Neural Amp Modeler: real amps and pedals captured by AI (.nam files).	Neural Amp Modeler: AIでキャプチャした実機のアンプとペダル（.nam ファイル）。
+Rock the Pedal knob with an expression pedal, or let it sweep by itself.	エクスプレッションペダルでPedalノブを動かすか、自動でスイープさせます。
+Captures your notes and sustains them forever as an ambient pad under your playing.	弾いた音をとらえて、演奏の下でアンビエントなパッドとして鳴らし続けます。
+Tempo-synced 16-step filter and trance-gate sequencer.	テンポ同期の16ステップ・フィルター & トランスゲート・シーケンサー。
+Arpeggiates your playing through musical intervals in time with the song.	曲のテンポに合わせて、演奏を音楽的な音程でアルペジオにします。
+Six virtual strings tuned to a chord ring along with whatever you play.	コードに合わせて調律した6本の仮想弦が、弾く音に共鳴します。
+Every repeat climbs or falls in pitch - endless staircases of echoes.	リピートごとにピッチが上がる / 下がる。終わりのないエコーの階段。
+A reverb that hides while you play and blooms the moment you stop.	弾いている間は控えめで、弾き止めた瞬間に広がるリバーブ。
+Held notes bloom into singing harmonic feedback, like standing in front of a loud amp.	伸ばした音が歌うような倍音フィードバックに。大音量のアンプの前に立っているように。
+Up to 8 panned mono delay taps: huge, warble-free chorus (Holdsworth style).	最大8つのパンしたモノラル・ディレイタップ。揺れのない巨大なコーラス（Holdsworth風）。
+Tracks the note you play and drives a synth voice - play single notes.	弾いた音程を追ってシンセの音を鳴らします。単音で弾いてください。
+An endlessly rising (or falling) flanger / phaser - the Shepard-tone illusion.	永遠に上昇（または下降）するフランジャー / フェイザー。シェパード・トーンの錯覚。
+Old radio, phone or gramophone - drift off-station for static and whistles.	古いラジオ、電話、蓄音機。チューニングを外すと雑音とピーという音。
+Your sound circles around your head with Doppler shift and head shadow.	ドップラー効果と頭の影で、音が頭の周りを回ります。
+Every note sags in pitch and darkens, like a tape left in the sun.	日なたに置いたテープのように、音ごとにピッチが垂れて暗くなります。
+Four echoes steered by a chaotic attractor - never the same twice.	カオスアトラクターが操る4つのエコー。二度と同じにはなりません。
+Fast, punchy, coloured. Turn Input up to compress harder; All In = the famous smash.	速く、パンチがあり、色付けのあるコンプ。Inputを上げると強く圧縮。All Inで有名な「全押し」サウンド。
+Slow, smooth optical levelling that remembers how hard it was hit.	ゆっくりなめらかなオプティカル・レベリング。どれだけ強く叩かれたかを覚えています。
+Console-style glue for a mix, drum bus or the whole chain.	ミックス、ドラムバス、チェーン全体をまとめるコンソール風コンプ。
+Stompbox squeeze: endless sustain for clean picking and country snap.	コンパクトエフェクター風の圧縮。クリーンのピッキングに長いサステイン、カントリーのキレ。
+Tube compressor whose ratio rises the harder you push. Thick and gentle.	強く押し込むほどレシオが上がる真空管コンプ。太くておだやか。
+Three bands compressed separately: tame boomy lows or harsh highs alone.	3バンドを別々に圧縮。こもった低域や耳障りな高域だけを抑えます。
+Up to 45 s, with overdub and undo. Use the buttons, or map a MIDI footswitch to Footswitch.	最大45秒、オーバーダブと取り消し付き。ボタンを使うか、MIDIフットスイッチをFootswitchに割り当て。
+Shifts every frequency by the same Hz: metallic, detuned, spiralling with feedback.	すべての周波数を同じHzだけずらします。金属的、デチューン、フィードバックで螺旋状に。
+Synth-style folding distortion: glassy, hollow and wild, 4x oversampled.	シンセ風のウェーブフォールディング歪み。ガラスのよう、空洞的、ワイルド。4倍オーバーサンプリング。
+Up to seven detuned copies spread wide: one guitar becomes a section.	最大7つのデチューンしたコピーを広げます。1本のギターがセクションに。
+Your pick attack strikes a set of tuned bells, glass or gamelan bars.	ピッキングのアタックで、調律したベル、ガラス、ガムランを鳴らします。
+Crackle, dust pops, warped-record wow, rumble and a worn groove.	パチパチ音、ほこりのノイズ、反ったレコードの揺れ、ランブル、すり減った溝。
+Sinks your sound beneath the surface: muffled, swaying, with bubbles.	音を水面下に沈めます。こもって、揺れて、泡も。
+Adds new harmonics above Freq for air and presence, plus a low-end enhancer.	Freqより上に倍音を加えて空気感と存在感を、さらに低域エンハンサーも。
+Sounds like you recorded the part two or four times and panned the takes.	同じパートを2回か4回録ってパンしたように聞こえます。
+Makes an electric guitar sound closer to an acoustic. Best with a clean neck pickup.	エレキギターをアコースティックに近い音にします。クリーンのネック・ピックアップが最適。
+Polyphonic pitch shifting; Magic feeds it back into itself for cascading tones (Rainbow Machine-inspired).	ポリフォニック・ピッチシフト。Magicで自身に戻して連なる音に（Rainbow Machineに着想）。
+Reverb/delay/slip channel plus an always-listening micro-looper and a lo-fi clock (MOOD MKII-inspired).	リバーブ / ディレイ / スリップのチャンネルと、常に録音するマイクロルーパー、ローファイ・クロック（MOOD MKIIに着想）。
+Ten tempo-locked granular, glitch and multi-delay algorithms, four variations each (Microcosm-inspired).	テンポ同期のグラニュラー、グリッチ、マルチディレイの10アルゴリズム、各4バリエーション（Microcosmに着想）。
+Output is muted while the tuner is on.	チューナー使用中は出力がミュートされます。
+# of # presets  |  click to load, double-click to load and close, click the star for favourites	# / # 個のプリセット  |  クリックで読み込み、ダブルクリックで読み込んで閉じる、星でお気に入り
+English	English
+Same as my computer	コンピューターの設定に合わせる
+OK	OK
+Rename snapshot	スナップショットの名前を変更
+A preset called	同じ名前のプリセット
+already exists. Replace it?	がすでにあります。置き換えますか？
+This can't be undone.	元に戻せません。
+The preset folder couldn't be written to:\n	プリセットフォルダに書き込めませんでした:\n
+Imported # file	# 個のファイルを読み込みました
+Imported # files	# 個のファイルを読み込みました
+tag:Clean	クリーン
+tag:Drive	ドライブ
+tag:High gain	ハイゲイン
+tag:High Gain	ハイゲイン
+tag:Ambient	アンビエント
+tag:Delay	ディレイ
+tag:Lead	リード
+tag:Bass	ベース
+tag:Pitch	ピッチ
+tag:Looper	ルーパー
+tag:Experimental	実験的
+tag:Real amps	実機アンプ
+tag:Modulation	モジュレーション
+tag:All	すべて
+tag:Favourites	お気に入り
+tag:Mine	マイプリセット

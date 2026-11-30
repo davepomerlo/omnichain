@@ -2,6 +2,7 @@
 #include <JuceHeader.h>
 #include "../Source/PluginProcessor.h"
 #include "../Source/PluginEditor.h"
+#include "../Source/I18n.h"
 
 using namespace juce;
 
@@ -890,6 +891,133 @@ int main (int argc, char** argv)
         auto* rate = so.param (0, "p1"); rate->setValueNotifyingHost (0.33f);
         so.selectSnapshot (1);
         CHECK (so.getSlotType (0) == oc::FxChorus && std::abs (rate->getValue() - 0.33f) < 1e-4f, "a slot whose effect changed keeps its knobs");
+    }
+
+    // 22. v2.7: modulation (state, presets, undo, slot moves) and the live view
+    {
+        OmniChainProcessor md; md.setPlayConfigDetails (2, 2, sr, bs); md.prepareToPlay (sr, bs);
+        for (int i = 0; i < md.getNumPrograms(); ++i) if (md.getProgramName (i) == "Parallel: Dual Amp Wide") md.setCurrentProgram (i);
+        md.historyTick (false);
+        OmniChainProcessor::ModDef d; d.source = 1; d.shape = 1; d.rateHz = 3.0f; d.tSlot[0] = 4; d.tKnob[0] = 1; d.depth[0] = 0.4f;
+        md.setMod (0, d);
+        OmniChainProcessor::ModDef e; e.source = 2; e.tSlot[0] = 2; e.tKnob[0] = 0; e.depth[0] = 0.3f; e.tSlot[1] = 3; e.tKnob[1] = 0; e.depth[1] = -0.2f;
+        md.setMod (1, e);
+        OmniChainProcessor::ModDef st; st.source = 3; st.sync = 7; st.tSlot[0] = 6; st.tKnob[0] = 0; st.depth[0] = 0.3f;
+        md.setMod (2, st);
+        md.historyTick (true);
+        md.engine.service(); bool fin = true;
+        float lo = 1, hi = -1;
+        for (int k = 0; k < 40; ++k) { runAudio (md, 1, bs, 2, sr, fin); const float o = md.engine.getModOffset (4, 1); lo = jmin (lo, o); hi = jmax (hi, o); }
+        std::printf ("modulated chorus depth offset %.3f..%.3f\n", lo, hi);
+        CHECK (fin && lo < -0.2f && hi > 0.2f, "an LFO moves its knob");
+        CHECK (md.engine.getModValue (1) > 0.05f, "the envelope follows the playing");
+        // a slot move takes its modulation with it
+        md.moveSlot (4, 6);
+        CHECK (md.getMod (0).tSlot[0] == 6 && md.getMod (2).tSlot[0] == 5, "modulation targets follow moved slots");
+        md.moveSlot (6, 4);
+        CHECK (md.getMod (0).tSlot[0] == 4 && md.getMod (2).tSlot[0] == 6, "and come back");
+        // projects and user presets keep it, factory presets start without
+        MemoryBlock blk; md.getStateInformation (blk);
+        OmniChainProcessor mo; mo.setPlayConfigDetails (2, 2, sr, bs); mo.prepareToPlay (sr, bs);
+        mo.setStateInformation (blk.getData(), (int) blk.getSize());
+        CHECK (mo.getMod (0).source == 1 && mo.getMod (0).shape == 1 && std::abs (mo.getMod (0).depth[0] - 0.4f) < 1e-4f && mo.getMod (1).tSlot[1] == 3
+               && mo.engine.mods[2].source.load() == oc::Engine::ModSteps, "project keeps modulation");
+        const String nm = "zz mod test";
+        CHECK (mo.saveUserPreset (nm), "save preset with modulation");
+        mo.setCurrentProgram (2);
+        CHECK (mo.getMod (0).source == 0 && mo.engine.mods[0].source.load() == 0, "factory preset starts without modulation");
+        mo.loadPresetFile (mo.userPresetFile (nm));
+        CHECK (mo.getMod (0).source == 1 && mo.engine.mods[0].source.load() == 1, "user preset brings modulation back");
+        mo.userPresetFile (nm).deleteFile();
+        // undo takes a modulation change back
+        auto d2 = md.getMod (0); d2.source = 0; md.setMod (0, d2); md.historyTick (true);
+        md.undo();
+        CHECK (md.getMod (0).source == 1 && md.engine.mods[0].source.load() == 1, "undo restores modulation");
+        // random modulation everywhere, with a host feeding odd block sizes: stays finite
+        Random rnd (77);
+        for (int m = 0; m < oc::Engine::kNumMods; ++m)
+        {
+            OmniChainProcessor::ModDef r; r.source = 1 + rnd.nextInt (4); r.shape = rnd.nextInt (5); r.sync = rnd.nextInt (oc::kNumSync + 1); r.rateHz = 0.1f + rnd.nextFloat() * 15.0f;
+            for (int t = 0; t < 2; ++t) { r.tSlot[t] = rnd.nextInt (8); r.tKnob[t] = rnd.nextInt (8); r.depth[t] = rnd.nextFloat() * 2.0f - 1.0f; }
+            md.setMod (m, r);
+        }
+        md.engine.service();
+        const float pk = runAudio (md, 120, 333, 2, sr, fin);
+        std::printf ("random modulation on a full rig: peak %.2f\n", pk);
+        CHECK (fin && pk < 8.0f, "random modulation stays sane");
+        md.setMod (0, d); md.setMod (1, e); md.setMod (2, st);
+        OmniChainProcessor::ModDef off; md.setMod (3, off);
+        runAudio (md, 30, bs, 2, sr, fin);
+        snapshot (md, outDir + "/omnichain_v27_modulation.png");
+        { SharedResourcePointer<ocui::SharedLookAndFeel> lf; ModPanel panel (md); panel.setSize (900, 420); MessageManager::getInstance()->runDispatchLoopUntil (80);
+          auto img = panel.createComponentSnapshot (panel.getLocalBounds(), true, 1.0f);
+          File f (outDir + "/omnichain_v27_modpanel.png"); f.deleteFile(); FileOutputStream os (f); PNGImageFormat().writeImageToStream (img, os); }
+        // presets store factory-library files as "OmniChain Library/...", so they work on any computer
+        {
+            const File pf (outDir + "/zz portable.ocpreset");
+            OmniChainProcessor lp; lp.setPlayConfigDetails (2, 2, sr, bs); lp.prepareToPlay (sr, bs);
+            for (int i = 0; i < lp.getNumPrograms(); ++i) if (lp.getProgramName (i).startsWith ("Library: Dual")) { lp.setCurrentProgram (i); break; }
+            lp.savePresetFile (pf);
+            const auto xml = XmlDocument::parse (pf);
+            String stored; int slotWithFile = -1;
+            for (int k = 0; k < 8 && xml != nullptr; ++k) if (xml->getStringAttribute ("res" + String (k + 1)).isNotEmpty()) { stored = xml->getStringAttribute ("res" + String (k + 1)); slotWithFile = k; break; }
+            std::printf ("preset stores slot %d file as: %s\n", slotWithFile + 1, stored.toRawUTF8());
+            CHECK (stored.startsWith ("OmniChain Library/"), "library files are saved as portable paths");
+            OmniChainProcessor pl; pl.setPlayConfigDetails (2, 2, sr, bs); pl.prepareToPlay (sr, bs);
+            { const bool okL = pl.loadPresetFile (pf); int sv = 0; const auto txt = slotWithFile >= 0 ? pl.getSlotFileText (slotWithFile, sv) : String(); std::printf ("loaded %d, file %s exists %d, status %d %s\n", (int) okL, slotWithFile >= 0 ? pl.getSlotFile (slotWithFile).getFullPathName().toRawUTF8() : "", slotWithFile >= 0 ? (int) pl.getSlotFile (slotWithFile).existsAsFile() : 0, sv, txt.toRawUTF8()); }
+            CHECK (slotWithFile >= 0 && pl.getSlotFile (slotWithFile).existsAsFile() && [&] { int sv = 0; pl.getSlotFileText (slotWithFile, sv); return sv < 2; }(), "a portable preset finds its files");
+            pf.deleteFile();
+        }
+        // a community example preset (copied into community-presets/ by hand)
+        {
+            OmniChainProcessor ex; ex.setPlayConfigDetails (2, 2, sr, bs); ex.prepareToPlay (sr, bs);
+            ex.setCurrentProgram (0);
+            const int chain[] = { oc::FxSwell, oc::FxChorus, oc::FxDelay, oc::FxReverb };
+            for (int i = 0; i < 4; ++i) ex.setSlotType (i, chain[i], true);
+            ex.param (2, "mix")->setValueNotifyingHost (ex.param (2, "mix")->convertTo0to1 (30.0f));
+            ex.param (3, "mix")->setValueNotifyingHost (ex.param (3, "mix")->convertTo0to1 (35.0f));
+            OmniChainProcessor::ModDef a; a.source = 1; a.shape = 0; a.rateHz = 0.12f; a.tSlot[0] = 3; a.tKnob[0] = 0; a.depth[0] = 0.15f;
+            OmniChainProcessor::ModDef b; b.source = 2; b.attackMs = 20; b.releaseMs = 600; b.tSlot[0] = 1; b.tKnob[0] = 1; b.depth[0] = -0.3f;
+            ex.setMod (0, a); ex.setMod (1, b);
+            ex.savePresetFile (File (outDir + "/Breathing Pad (example).ocpreset"));
+        }
+        // live view: tiles switch effects and snapshots
+        md.selectSnapshot (1); md.setSnapshotName (0, "Verse"); md.setSnapshotName (1, "Solo");
+        SharedResourcePointer<ocui::SharedLookAndFeel> lf;
+        LiveView lv (md); lv.setSize (1188, 640);
+        const bool wasOn = md.param (1, "byp")->getValue() < 0.5f;
+        lv.mouseUp (MouseEvent (Desktop::getInstance().getMainMouseSource(), Point<float> (450.0f, 200.0f), ModifierKeys(), 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+                                &lv, &lv, Time::getCurrentTime(), Point<float> (450.0f, 200.0f), Time::getCurrentTime(), 1, false));
+        CHECK ((md.param (1, "byp")->getValue() < 0.5f) != wasOn, "a live tile switches its effect");
+        lv.mouseUp (MouseEvent (Desktop::getInstance().getMainMouseSource(), Point<float> (80.0f, 600.0f), ModifierKeys(), 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+                                &lv, &lv, Time::getCurrentTime(), Point<float> (80.0f, 600.0f), Time::getCurrentTime(), 1, false));
+        CHECK (md.activeSnap == 0, "a live tile picks a snapshot");
+        auto img = lv.createComponentSnapshot (lv.getLocalBounds(), true, 1.0f);
+        { File f (outDir + "/omnichain_v27_live.png"); f.deleteFile(); FileOutputStream os (f); PNGImageFormat().writeImageToStream (img, os); }
+    }
+
+    // 23. v2.7: Japanese interface (translated as drawn; numbers survive the templates)
+    {
+        oc_i18n::set (oc_i18n::Japanese);
+        CHECK (oc_i18n::tr ("Undo") != "Undo" && oc_i18n::tr ("Undo").isNotEmpty(), "Japanese: exact strings");
+        CHECK (oc_i18n::tr ("Snapshot 7: click to switch (delay and reverb tails carry on). Right-click to rename, copy or clear. A new snapshot starts as a copy of the one you're on.").contains ("7")
+               && ! oc_i18n::tr ("Snapshot 7: click to switch (delay and reverb tails carry on). Right-click to rename, copy or clear. A new snapshot starts as a copy of the one you're on.").contains ("click"), "Japanese: numbered templates");
+        CHECK (oc_i18n::tr ("Sync 1/16T") == oc_i18n::tr ("Sync 1/8").replace ("1/8", "1/16T"), "Japanese: divisions");
+        CHECK (oc_i18n::tr ("-12.5 dB") == "-12.5 dB" && oc_i18n::tr ("Amp + Cab") == "Amp + Cab", "values and effect names stay as they are");
+        // every effect description has a translation
+        int missing = 0;
+        for (int t = 0; t < oc::NumEffectTypes; ++t) if (oc_i18n::tr (oc::getInfo (t).blurb) == String (oc::getInfo (t).blurb)) { std::printf ("  no Japanese for: %s\n", oc::getInfo (t).name); ++missing; }
+        CHECK (missing == 0, "every effect description is translated");
+        OmniChainProcessor jp; jp.setPlayConfigDetails (2, 2, sr, bs); jp.prepareToPlay (sr, bs);
+        for (int i = 0; i < jp.getNumPrograms(); ++i) if (jp.getProgramName (i) == "Parallel: Dual Amp Wide") jp.setCurrentProgram (i);
+        jp.selectSnapshot (1); jp.setSnapshotName (0, "Verse"); jp.setSnapshotName (1, "Solo");
+        OmniChainProcessor::ModDef d; d.source = 1; d.tSlot[0] = 4; d.tKnob[0] = 1; d.depth[0] = 0.3f; jp.setMod (0, d);
+        snapshot (jp, outDir + "/omnichain_v27_japanese.png");
+        { SharedResourcePointer<ocui::SharedLookAndFeel> lf; ModPanel panel (jp); panel.setSize (900, 420);
+          auto img = panel.createComponentSnapshot (panel.getLocalBounds(), true, 1.0f);
+          File f (outDir + "/omnichain_v27_modpanel_ja.png"); f.deleteFile(); FileOutputStream os (f); PNGImageFormat().writeImageToStream (img, os); }
+        oc_i18n::set (oc_i18n::English);
+        CHECK (oc_i18n::tr ("Undo") == "Undo", "back to English");
     }
 
     std::printf ("\n%s (%d failures)\n", failures ? "FAILED" : "ALL HOST TESTS OK", failures);

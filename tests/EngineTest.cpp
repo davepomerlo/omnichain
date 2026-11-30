@@ -232,6 +232,124 @@ int main (int argc, char** argv)
         if (peak < 0.01f || peak > 16.0f) { std::printf ("IR/NAM chain level out of range\n"); ++failures; }
     }
 
+    // ---------- 5. modulators: shapes, sync, envelope, steps, random; random targets across a full chain ----------
+    {
+        auto setup = [&] (Params& P, Engine& eng, const int* chain)
+        {
+            for (int s = 0; s < kNumSlots; ++s)
+            {
+                P.type[s] = float (chain[s]); P.byp[s] = 0; P.mix[s] = 100; P.lvl[s] = 0;
+                for (int k = 0; k < kParamsPerSlot; ++k) { const auto& pi = getInfo (chain[s]).params[k]; P.p[s][k] = pi.name ? paramToNorm (pi, pi.def) : 0; }
+                SlotParamRefs r; r.type = &P.type[s]; r.bypass = &P.byp[s]; r.mix = &P.mix[s]; r.level = &P.lvl[s];
+                for (int k = 0; k < kParamsPerSlot; ++k) r.p[k] = &P.p[s][k];
+                eng.setSlotParams (s, r);
+            }
+            eng.setGlobalParams (&P.in, &P.out, &P.gmix);
+            eng.prepare (sr, bs);
+        };
+        // (a) a 2 Hz sine LFO at depth 0.5 swings the offset of its target between about -0.5 and +0.5, twice a second
+        {
+            Params P; Engine eng; const int chain[kNumSlots] = { FxLadder, 0, 0, 0, 0, 0, 0, 0 };
+            setup (P, eng, chain);
+            auto& m = eng.mods[0];
+            m.source = Engine::ModLfo; m.shape = 0; m.rateHz = 2.0f; m.tSlot[0] = 0; m.tKnob[0] = 0; m.depth[0] = 0.5f;
+            std::vector<float> L (bs), R (bs); Context ctx; ctx.sampleRate = sr;
+            float lo = 1, hi = -1; int crossings = 0; float prev = 0;
+            for (int b = 0; b < int (sr / bs); ++b)
+            {
+                for (int i = 0; i < bs; ++i) L[i] = R[i] = 0.1f * std::sin (0.05f * float (b * bs + i));
+                eng.process (L.data(), R.data(), bs, ctx);
+                const float o = eng.getModOffset (0, 0);
+                lo = std::min (lo, o); hi = std::max (hi, o);
+                if (prev < 0 && o >= 0) ++crossings;
+                prev = o;
+                for (int i = 0; i < bs; ++i) if (! std::isfinite (L[i])) { ++failures; break; }
+            }
+            const bool ok = lo < -0.45f && hi > 0.45f && crossings >= 1 && crossings <= 2 && eng.getModOffset (0, 1) == 0.0f;
+            std::printf ("mod LFO: offset %.3f..%.3f, %d upward crossings in 1 s %s\n", lo, hi, crossings, ok ? "OK" : "<-- FAIL");
+            if (! ok) ++failures;
+            // switching it off clears the offsets
+            m.source = Engine::ModOff;
+            eng.process (L.data(), R.data(), bs, ctx);
+            if (eng.getModOffset (0, 0) != 0.0f) { std::printf ("mod off: offset not cleared <-- FAIL\n"); ++failures; }
+        }
+        // (b) synced: a 1/4 LFO saw is locked to the song position; steps follow the bar
+        {
+            Params P; Engine eng; const int chain[kNumSlots] = { FxEq, 0, 0, 0, 0, 0, 0, 0 };
+            setup (P, eng, chain);
+            auto& m = eng.mods[1];
+            m.source = Engine::ModLfo; m.shape = 3; m.sync = 4; m.tSlot[0] = 0; m.tKnob[0] = 2; m.depth[0] = 1.0f;     // sync 4 = "1/4"
+            auto& st = eng.mods[2];
+            st.source = Engine::ModSteps; st.sync = 7;   // 1/8 steps: a cycle of 8 is one bar of 4/4
+            for (int k = 0; k < 8; ++k) st.steps[k] = float (k) / 7.0f;
+            std::vector<float> L (bs, 0.0f), R (bs, 0.0f); Context ctx; ctx.sampleRate = sr; ctx.bpm = 120; ctx.playing = true;
+            ctx.ppq = 10.25;   // a quarter of the way through a beat -> the saw is at -0.5
+            eng.process (L.data(), R.data(), 64, ctx);
+            const float saw = eng.getModValue (1);
+            // let the step glide settle at a known position: beat 1.5 of bar -> 1/8 step 3
+            ctx.ppq = 41.5;
+            for (int r = 0; r < 20; ++r) eng.process (L.data(), R.data(), 64, ctx);
+            const float step = eng.getModValue (2);
+            const bool ok = std::fabs (saw - (-0.5f)) < 0.01f && std::fabs (step - 3.0f / 7.0f) < 0.02f;
+            std::printf ("mod sync: saw at ppq 10.25 = %.3f (want -0.5), step at ppq 41.5 = %.3f (want %.3f) %s\n", saw, step, 3.0f / 7.0f, ok ? "OK" : "<-- FAIL");
+            if (! ok) ++failures;
+        }
+        // (c) envelope follower: rises with playing, falls in silence
+        {
+            Params P; Engine eng; const int chain[kNumSlots] = { FxAutoWah, 0, 0, 0, 0, 0, 0, 0 };
+            setup (P, eng, chain);
+            auto& m = eng.mods[3];
+            m.source = Engine::ModEnvelope; m.attackMs = 5; m.releaseMs = 100; m.sens = 0.5f; m.tSlot[0] = 0; m.tKnob[0] = 0; m.depth[0] = 1.0f;
+            std::vector<float> L (bs), R (bs); Context ctx; ctx.sampleRate = sr;
+            float loud = 0, quiet = 1;
+            for (int b = 0; b < int (sr * 0.5 / bs); ++b)
+            {
+                for (int i = 0; i < bs; ++i) L[i] = R[i] = 0.5f * std::sin (0.06f * float (b * bs + i));
+                eng.process (L.data(), R.data(), bs, ctx);
+            }
+            loud = eng.getModValue (3);
+            for (int b = 0; b < int (sr * 1.0 / bs); ++b) { std::fill (L.begin(), L.end(), 0.0f); std::fill (R.begin(), R.end(), 0.0f); eng.process (L.data(), R.data(), bs, ctx); }
+            quiet = eng.getModValue (3);
+            const bool ok = loud > 0.7f && quiet < 0.02f;
+            std::printf ("mod envelope: playing %.3f, silence %.3f %s\n", loud, quiet, ok ? "OK" : "<-- FAIL");
+            if (! ok) ++failures;
+        }
+        // (d) random everything: all four modulators on random knobs of a full chain, deep, fast; must stay finite and sane
+        {
+            Rng rng (4242);
+            float worst = 0;
+            for (int trial = 0; trial < 8; ++trial)
+            {
+                Params P; Engine eng; int chain[kNumSlots];
+                for (int s = 0; s < kNumSlots; ++s) chain[s] = 1 + int (rng.uni() * float (NumEffectTypes - 2));
+                for (int s = 0; s < kNumSlots; ++s) if (chain[s] == FxNam || chain[s] == FxCabIR) chain[s] = FxChorus;
+                setup (P, eng, chain);
+                for (int mi = 0; mi < Engine::kNumMods; ++mi)
+                {
+                    auto& m = eng.mods[mi];
+                    m.source = 1 + int (rng.uni() * 3.99f); m.shape = int (rng.uni() * 4.99f); m.sync = rng.uni() < 0.5f ? 0 : 1 + int (rng.uni() * 11.99f);
+                    m.rateHz = 0.1f + rng.uni() * 20.0f; m.attackMs = 1 + rng.uni() * 50; m.releaseMs = 10 + rng.uni() * 500; m.sens = rng.uni();
+                    for (int k = 0; k < 8; ++k) m.steps[k] = rng.uni();
+                    for (int t = 0; t < Engine::kModTargets; ++t) { m.tSlot[t] = int (rng.uni() * 7.99f); m.tKnob[t] = int (rng.uni() * 7.99f); m.depth[t] = rng.bi(); }
+                }
+                std::vector<float> L (bs), R (bs); int64_t t = 0; Context ctx; ctx.sampleRate = sr; ctx.bpm = 140; ctx.playing = trial % 2 == 0;
+                for (int b = 0; b < int (sr * 3 / bs); ++b)
+                {
+                    signal (L.data(), R.data(), bs, t, rng, sr);
+                    eng.process (L.data(), R.data(), bs, ctx);
+                    ctx.ppq += bs * ctx.bpm / 60.0 / sr;
+                    for (int i = 0; i < bs; ++i)
+                    {
+                        if (! std::isfinite (L[i]) || ! std::isfinite (R[i])) { std::printf ("  NaN with modulation, trial %d\n", trial); ++failures; b = 1 << 30; break; }
+                        worst = std::max (worst, std::max (std::fabs (L[i]), std::fabs (R[i])));
+                    }
+                }
+            }
+            std::printf ("mod random chains: peak %.2f %s\n", worst, worst < 32.0f ? "OK" : "<-- FAIL");
+            if (worst >= 32.0f) ++failures;
+        }
+    }
+
     std::printf ("\n%s (%d failures)\n", failures ? "FAILED" : "ALL OK", failures);
     return failures ? 1 : 0;
 }

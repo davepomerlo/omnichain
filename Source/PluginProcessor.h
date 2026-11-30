@@ -88,6 +88,8 @@ public:
     static juce::File findLibraryZip();
     void reloadMissingFiles();
     static juce::File resolveLibraryFile (const juce::File& saved);
+    static juce::File savedPathToFile (const juce::String& stored);
+    static juce::String portablePath (const juce::File& f);   // library files as "OmniChain Library/..."
     static bool getNamLight();                                  // run NAM A2 captures at their Lite size (less CPU)
     void setNamLight (bool on);
     static juce::Array<juce::File> importToneFiles (const juce::Array<juce::File>& files, bool nam);   // .nam / .wav / .zip
@@ -142,6 +144,23 @@ public:
     Routing getRouting() const;
     void setRouting (const Routing& r);
     void pushRoutingToEngine();
+
+    // ---- modulation: 4 modulators (LFO, envelope, 8 steps, random), each moving up to 2 knobs (stored in the state) ----
+    struct ModDef
+    {
+        int source = 0, shape = 0, sync = 0;          // source: 0 off, 1 LFO, 2 envelope, 3 steps, 4 random; sync 0 = Hz, else 1 + division
+        float rateHz = 1.0f, attackMs = 10.0f, releaseMs = 250.0f, sens = 0.5f;
+        float steps[8] = { 1.0f, 0.0f, 0.5f, 0.0f, 0.75f, 0.0f, 0.25f, 0.0f };
+        int tSlot[2] = { -1, -1 }, tKnob[2] = { 0, 0 };
+        float depth[2] = { 0.5f, 0.5f };              // -1..1 of the knob's range
+    };
+    ModDef getMod (int i) const;
+    void setMod (int i, const ModDef& d);
+    void pushModsToEngine();
+    void clearMods();
+    juce::String describeModTarget (int slot, int knob);   // "2 Chorus: Rate"
+    static const char* const kModSources[5];
+    static const char* const kModShapes[5];
 
     // ---- undo / redo and A/B compare: snapshots of the whole sound (knobs, effects, files) ----
     juce::ValueTree captureSound();

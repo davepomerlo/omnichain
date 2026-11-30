@@ -4,6 +4,14 @@
 #endif
 
 using namespace juce;
+using oc_i18n::tr;
+
+// preset tags have their own translations ("tag:Delay"), so a slot showing the Delay effect keeps its English name
+static String tagLabel (const String& tag)
+{
+    const auto t = tr ("tag:" + tag);
+    return t.startsWith ("tag:") ? tag : t;
+}
 
 // =====================================================================================
 namespace ocui
@@ -26,6 +34,86 @@ LookAndFeel::LookAndFeel()
     setColour (BubbleComponent::backgroundColourId, Colour (0xf0101216));
     setColour (BubbleComponent::outlineColourId, Colour (0xff3a404d));
     setColour (TooltipWindow::backgroundColourId, Colour (0xf0101216));
+    setColour (AlertWindow::backgroundColourId, Colour (0xff1d2129));
+    setColour (AlertWindow::textColourId, text);
+    setColour (TextEditor::backgroundColourId, knobBody);
+    setColour (TextEditor::textColourId, text);
+}
+
+SharedLookAndFeel::SharedLookAndFeel()
+{
+    juce::LookAndFeel::setDefaultLookAndFeel (this);
+    static bool first = true;                                   // the saved language once; after that, whatever is current
+    oc_i18n::set (first ? oc_i18n::fromSetting (OmniChainProcessor::getGlobalSetting ("language")) : oc_i18n::current());
+    first = false;
+}
+
+SharedLookAndFeel::~SharedLookAndFeel()
+{
+    if (&juce::LookAndFeel::getDefaultLookAndFeel() == this) juce::LookAndFeel::setDefaultLookAndFeel (nullptr);
+    Typeface::clearTypefaceCache();
+}
+
+void LookAndFeel::drawButtonText (Graphics& g, TextButton& button, bool, bool)
+{
+    Font font (getTextButtonFont (button, button.getHeight()));
+    g.setFont (font);
+    g.setColour (button.findColour (button.getToggleState() ? TextButton::textColourOnId : TextButton::textColourOffId).withMultipliedAlpha (button.isEnabled() ? 1.0f : 0.5f));
+    const int yIndent = jmin (4, button.proportionOfHeight (0.3f));
+    const int cornerSize = jmin (button.getHeight(), button.getWidth()) / 2;
+    const int fontHeight = roundToInt (font.getHeight() * 0.6f);
+    const int leftIndent  = jmin (fontHeight, 2 + cornerSize / (button.isConnectedOnLeft() ? 4 : 2));
+    const int rightIndent = jmin (fontHeight, 2 + cornerSize / (button.isConnectedOnRight() ? 4 : 2));
+    const int textWidth = button.getWidth() - leftIndent - rightIndent;
+    if (textWidth > 0)
+        g.drawFittedText ((bool) button.getProperties().getWithDefault ("noTr", false) ? button.getButtonText() : tr (button.getButtonText()), leftIndent, yIndent, textWidth, button.getHeight() - yIndent * 2, Justification::centred, 2, 0.7f);
+}
+
+void LookAndFeel::drawLabel (Graphics& g, Label& label)
+{
+    g.fillAll (label.findColour (Label::backgroundColourId));
+    if (! label.isBeingEdited())
+    {
+        const auto alpha = label.isEnabled() ? 1.0f : 0.5f;
+        const Font font (getLabelFont (label));
+        g.setColour (label.findColour (Label::textColourId).withMultipliedAlpha (alpha));
+        g.setFont (font);
+        auto textArea = getLabelBorderSize (label).subtractedFrom (label.getLocalBounds());
+        auto* box = dynamic_cast<ComboBox*> (label.getParentComponent());
+        const bool keep = (bool) label.getProperties().getWithDefault ("noTr", false) || (box != nullptr && (bool) box->getProperties().getWithDefault ("noTr", false));
+        g.drawFittedText (keep ? label.getText() : tr (label.getText()), textArea, label.getJustificationType(),
+                          jmax (1, (int) ((float) textArea.getHeight() / font.getHeight())), label.getMinimumHorizontalScale());
+        g.setColour (label.findColour (Label::outlineColourId).withMultipliedAlpha (alpha));
+    }
+    else if (label.isEnabled())
+        g.setColour (label.findColour (Label::outlineColourId));
+    g.drawRect (label.getLocalBounds());
+}
+
+void LookAndFeel::drawPopupMenuItem (Graphics& g, const Rectangle<int>& area, bool isSeparator, bool isActive, bool isHighlighted, bool isTicked, bool hasSubMenu,
+                                     const String& t, const String& shortcut, const Drawable* icon, const Colour* textColour)
+{
+    LookAndFeel_V4::drawPopupMenuItem (g, area, isSeparator, isActive, isHighlighted, isTicked, hasSubMenu, tr (t), shortcut, icon, textColour);
+}
+
+void LookAndFeel::drawPopupMenuSectionHeader (Graphics& g, const Rectangle<int>& area, const String& name)
+{
+    LookAndFeel_V4::drawPopupMenuSectionHeader (g, area, tr (name));
+}
+
+void LookAndFeel::getIdealPopupMenuItemSize (const String& t, bool isSeparator, int standardHeight, int& w, int& h)
+{
+    LookAndFeel_V4::getIdealPopupMenuItemSize (tr (t), isSeparator, standardHeight, w, h);
+}
+
+Rectangle<int> LookAndFeel::getTooltipBounds (const String& tip, Point<int> pos, Rectangle<int> parent)
+{
+    return LookAndFeel_V4::getTooltipBounds (tr (tip), pos, parent);
+}
+
+void LookAndFeel::drawTooltip (Graphics& g, const String& t, int w, int h)
+{
+    LookAndFeel_V4::drawTooltip (g, tr (t), w, h);
 }
 
 void LookAndFeel::drawRotarySlider (Graphics& g, int x, int y, int w, int h, float pos, float start, float end, Slider& s)
@@ -43,6 +131,18 @@ void LookAndFeel::drawRotarySlider (Graphics& g, int x, int y, int w, int h, flo
     Path valP; valP.addCentredArc (cx, cy, r, r, 0.0f, jmin (from, ang), jmax (from, ang), true);
     g.setColour (s.isEnabled() ? accent : accent.withSaturation (0.1f));
     g.strokePath (valP, PathStrokeType (3.5f, PathStrokeType::curved, PathStrokeType::rounded));
+
+    // modulation: a thin outer arc shows the range it sweeps, a dot shows where it is now
+    if (const float mr = (float) (double) s.getProperties().getWithDefault ("modRange", 0.0); mr > 0.0f && s.isEnabled())
+    {
+        const Colour modCol (0xffffe066);
+        const float a0 = start + jlimit (0.0f, 1.0f, pos - mr) * (end - start), a1 = start + jlimit (0.0f, 1.0f, pos + mr) * (end - start);
+        Path mp; mp.addCentredArc (cx, cy, r + 3.0f, r + 3.0f, 0.0f, a0, jmax (a0 + 0.01f, a1), true);
+        g.setColour (modCol.withAlpha (0.45f)); g.strokePath (mp, PathStrokeType (1.6f, PathStrokeType::curved, PathStrokeType::rounded));
+        const float now = start + jlimit (0.0f, 1.0f, pos + (float) (double) s.getProperties().getWithDefault ("modOfs", 0.0)) * (end - start);
+        const float dx = cx + (r + 3.0f) * std::sin (now), dy = cy - (r + 3.0f) * std::cos (now);
+        g.setColour (modCol); g.fillEllipse (dx - 2.6f, dy - 2.6f, 5.2f, 5.2f);
+    }
 
     const float br = r - 6.0f;
     ColourGradient grad (knobBody.brighter (0.25f), cx, cy - br, knobBody.darker (0.35f), cx, cy + br, false);
@@ -152,6 +252,59 @@ void Knob::setAccent (Colour c) { slider.setColour (Slider::rotarySliderFillColo
 
 // =====================================================================================
 // MIDI learn menu (standalone app and OmniChain MIDI): right-click a knob or button
+void enableKnobMenu (OmniChainProcessor& proc, std::function<void()>& hook, int slot, int knob)
+{
+    auto* pp = &proc;
+    const String target = "s" + String (slot + 1) + ".p" + String (knob + 1);
+    hook = [pp, slot, knob, target]
+    {
+        auto& pr = *pp;
+        const auto& pi = oc::getInfo (pr.getSlotType (slot)).params[knob];
+        if (pi.name == nullptr) return;
+        PopupMenu m;
+        m.addSectionHeader (pr.describeModTarget (slot, knob));
+        if (pi.curve != oc::Curve::Choice)
+            for (int i = 0; i < oc::Engine::kNumMods; ++i)
+            {
+                const auto d = pr.getMod (i);
+                int on = -1; for (int t = 0; t < 2; ++t) if (d.tSlot[t] == slot && d.tKnob[t] == knob) on = t;
+                const String what = d.source == 0 ? String ("off") : String (OmniChainProcessor::kModSources[d.source]);
+                if (on >= 0) m.addItem (200 + i, "Stop Mod " + String (i + 1) + " (" + what + ") moving this knob");
+                else m.addItem (100 + i, "Modulate with Mod " + String (i + 1) + " (" + (d.source == 0 ? String ("starts as a slow LFO") : what) + ")");
+            }
+        else m.addItem (-1, "(switches can't be modulated)", false);
+        if (pr.usesMidi())
+        {
+            m.addSeparator();
+            const int idx = pr.midiMap.indexForTarget (target);
+            if (idx >= 0) { m.addItem (1, "MIDI learn again (now: " + MidiMap::describeSource (pr.midiMap.bindings.getReference (idx)) + ")"); m.addItem (2, "Forget this MIDI mapping"); }
+            else m.addItem (1, "MIDI learn: move an expression pedal or knob");
+        }
+        m.showMenuAsync (PopupMenu::Options(), [pp, slot, knob, target] (int r)
+        {
+            if (r == 1) pp->startMidiLearn (target);
+            else if (r == 2) pp->forgetMidi (target);
+            else if (r >= 100 && r < 100 + oc::Engine::kNumMods)
+            {
+                auto d = pp->getMod (r - 100);
+                const int t = d.tSlot[0] < 0 ? 0 : (d.tSlot[1] < 0 ? 1 : 1);   // first free target, else the second
+                d.tSlot[t] = slot; d.tKnob[t] = knob; d.depth[t] = 0.25f;
+                if (d.source == 0) { d.source = 1; d.shape = 0; d.sync = 0; d.rateHz = 0.5f; }
+                pp->setMod (r - 100, d);
+                pp->historyTick (true);
+            }
+            else if (r >= 200 && r < 200 + oc::Engine::kNumMods)
+            {
+                auto d = pp->getMod (r - 200);
+                for (int t = 0; t < 2; ++t) if (d.tSlot[t] == slot && d.tKnob[t] == knob) d.tSlot[t] = -1;
+                if (d.tSlot[0] < 0 && d.tSlot[1] < 0) d.source = 0;
+                pp->setMod (r - 200, d);
+                pp->historyTick (true);
+            }
+        });
+    };
+}
+
 void enableMidiLearn (OmniChainProcessor& proc, std::function<void()>& hook, String target)
 {
     if (! proc.usesMidi()) return;
@@ -189,6 +342,7 @@ void enableMidiLearn (OmniChainProcessor& proc, std::function<void()>& hook, Str
 // =====================================================================================
 SlotCard::SlotCard (OmniChainProcessor& p, OmniChainPanel& e, int i) : proc (p), editor (e), index (i)
 {
+    typeBox.getProperties().set ("noTr", true);
     typeBox.addItem (oc::getInfo (0).name, 1);
     for (int c = 1; c < oc::NumCategories; ++c)
     {
@@ -270,7 +424,7 @@ SlotCard::SlotCard (OmniChainProcessor& p, OmniChainPanel& e, int i) : proc (p),
         knobAtt[k] = std::make_unique<SA> (st, OmniChainProcessor::pid (index, "p" + String (k + 1)), knobs[k].slider);
     }
     const String sl = "s" + String (index + 1);
-    for (int k = 0; k < oc::kParamsPerSlot; ++k) enableMidiLearn (proc, knobs[k].slider.onRightClick, sl + ".p" + String (k + 1));
+    for (int k = 0; k < oc::kParamsPerSlot; ++k) enableKnobMenu (proc, knobs[k].slider.onRightClick, index, k);
     enableMidiLearn (proc, power.onRightClick, sl + ".byp");
     mixAtt = std::make_unique<SA> (st, OmniChainProcessor::pid (index, "mix"), mix);
     levelAtt = std::make_unique<SA> (st, OmniChainProcessor::pid (index, "lvl"), level);
@@ -365,6 +519,23 @@ void SlotCard::refresh()
 
     const float m = proc.engine.getSlotMeter (index);
     if (std::abs (m - meter) > 0.01f) { meter = m; repaint (headerArea().withTrimmedTop (31)); }
+
+    // modulation ring on knobs that a modulator moves
+    float range[oc::kParamsPerSlot] = {};
+    for (auto& md : proc.engine.mods)
+        if (md.source.load() != oc::Engine::ModOff)
+            for (int t = 0; t < oc::Engine::kModTargets; ++t)
+                if (md.tSlot[t].load() == index && isPositiveAndBelow (md.tKnob[t].load(), oc::kParamsPerSlot)) range[md.tKnob[t].load()] += std::abs (md.depth[t].load());
+    for (int k = 0; k < oc::kParamsPerSlot; ++k)
+    {
+        auto& props = knobs[k].slider.getProperties();
+        const float ofs = range[k] > 0.0f ? proc.engine.getModOffset (index, k) : 0.0f;
+        if (std::abs ((float) (double) props.getWithDefault ("modRange", 0.0) - range[k]) > 1.0e-4f || std::abs ((float) (double) props.getWithDefault ("modOfs", 0.0) - ofs) > 0.003f)
+        {
+            props.set ("modRange", range[k]); props.set ("modOfs", ofs);
+            knobs[k].slider.repaint();
+        }
+    }
 }
 
 void SlotCard::resized()
@@ -443,7 +614,7 @@ void SlotCard::paint (Graphics& g)
         g.fillRoundedRectangle (tag, 4.0f);
         g.setColour (Colours::black.withAlpha (0.85f));
         g.setFont (Font (10.0f, Font::bold));
-        g.drawText (shownLane == 0 ? "PATH A" : "PATH B", tag, Justification::centred);
+        g.drawText (tr (shownLane == 0 ? "PATH A" : "PATH B"), tag, Justification::centred);
     }
 
     // slot number badge
@@ -458,9 +629,9 @@ void SlotCard::paint (Graphics& g)
     {
         g.setColour (ocui::textDim.withAlpha (0.7f));
         g.setFont (Font (14.0f));
-        g.drawText ("+  pick an effect above", getLocalBounds().withTrimmedTop (40), Justification::centred);
+        g.drawText (tr ("+  pick an effect above"), getLocalBounds().withTrimmedTop (40), Justification::centred);
         g.setFont (Font (11.0f));
-        g.drawText ("or drop a slot, a .wav IR or a .nam model here", getLocalBounds().withTrimmedTop (80), Justification::centred);
+        g.drawText (tr ("or drop a slot, a .wav IR or a .nam model here"), getLocalBounds().withTrimmedTop (80), Justification::centred);
     }
 
     g.setColour (dragOver ? Colours::white.withAlpha (0.8f) : accent.withAlpha (empty ? 0.15f : 0.45f));
@@ -480,7 +651,7 @@ void SlotCard::paintOverChildren (Graphics& g)
         g.drawRoundedRectangle (pill, 13.0f, 1.0f);
         g.setColour (ocui::text);
         g.setFont (Font (12.5f, Font::bold));
-        g.drawText ("BYPASSED", pill, Justification::centred);
+        g.drawText (tr ("BYPASSED"), pill, Justification::centred);
     }
 }
 
@@ -620,12 +791,12 @@ void SlotCard::importFiles (const Array<File>& files)
     if (added.isEmpty() && ! nam) added = OmniChainProcessor::importToneFiles (files, true);
     if (added.isEmpty())
     {
-        AlertWindow::showMessageBoxAsync (MessageBoxIconType::InfoIcon, "Nothing to import",
+        AlertWindow::showMessageBoxAsync (MessageBoxIconType::InfoIcon, tr ("Nothing to import"),
                                           "No .nam captures or .wav impulse responses were found in what you picked.", "OK", this);
         return;
     }
     proc.loadSlotFile (index, added.getFirst());
-    AlertWindow::showMessageBoxAsync (MessageBoxIconType::InfoIcon, "Imported " + String (added.size()) + (added.size() == 1 ? " file" : " files"),
+    AlertWindow::showMessageBoxAsync (MessageBoxIconType::InfoIcon, tr ("Imported " + String (added.size()) + (added.size() == 1 ? " file" : " files")),
                                       "Loaded \"" + added.getFirst().getFileName() + "\". The rest are in Load > "
                                       + (OmniChainProcessor::isNamFile (added.getFirst()) ? "Your captures." : "Your IRs.")
                                       + " Tip: lite / feather captures use a fraction of the CPU of standard ones.", "OK", this);
@@ -671,7 +842,7 @@ void SlotCard::importInbox()
     if (nNam > 0) msg << nNam << " capture" << (nNam == 1 ? "" : "s") << " in Load > Your captures. ";
     if (added.size() - nNam > 0) msg << (added.size() - nNam) << " IR" << (added.size() - nNam == 1 ? "" : "s") << " in Load > Your IRs. ";
     msg << "Loaded \"" << pick.getFileName() << "\". They're on your computer now, so they work offline. Your downloads were left where they are.";
-    AlertWindow::showMessageBoxAsync (MessageBoxIconType::InfoIcon, "Imported " + String (added.size()) + (added.size() == 1 ? " file" : " files"), msg, "OK", this);
+    AlertWindow::showMessageBoxAsync (MessageBoxIconType::InfoIcon, tr ("Imported " + String (added.size()) + (added.size() == 1 ? " file" : " files")), msg, "OK", this);
 }
 
 void SlotCard::openImportChooser()
@@ -706,11 +877,11 @@ void SlotCard::openFileChooser (bool second)
 void SlotCard::saveSlotPatch()
 {
     const int type = proc.getSlotType (index);
-    auto* aw = new AlertWindow ("Save effect patch", String ("Save these ") + oc::getInfo (type).name + " settings so you can load them into any slot later.",
+    auto* aw = new AlertWindow (tr ("Save effect patch"), String ("Save these ") + oc::getInfo (type).name + " settings so you can load them into any slot later.",
                                 MessageBoxIconType::NoIcon, this);
     aw->addTextEditor ("name", "", "Name");
-    aw->addButton ("Save", 1, KeyPress (KeyPress::returnKey));
-    aw->addButton ("Cancel", 0, KeyPress (KeyPress::escapeKey));
+    aw->addButton (tr ("Save"), 1, KeyPress (KeyPress::returnKey));
+    aw->addButton (tr ("Cancel"), 0, KeyPress (KeyPress::escapeKey));
     SafePointer<SlotCard> safe (this);
     aw->enterModalState (true, ModalCallbackFunction::create ([safe, aw, type] (int r)
     {
@@ -957,7 +1128,7 @@ StringArray PresetBrowser::tagsFor (const String& name, const Array<int>& types,
 
 PresetBrowser::PresetBrowser (OmniChainProcessor& p) : proc (p)
 {
-    search.setTextToShowWhenEmpty ("Search presets, effects or tags...", ocui::textDim);
+    search.setTextToShowWhenEmpty (tr ("Search presets, effects or tags..."), ocui::textDim);
     search.setColour (TextEditor::backgroundColourId, ocui::bg0);
     search.setColour (TextEditor::outlineColourId, ocui::track);
     search.setFont (Font (15.0f));
@@ -966,10 +1137,11 @@ PresetBrowser::PresetBrowser (OmniChainProcessor& p) : proc (p)
     addAndMakeVisible (search);
     for (auto* t : kBrowserTags)
     {
-        auto* b = tagButtons.add (new TextButton (t));
+        auto* b = tagButtons.add (new TextButton (tagLabel (t)));
+        b->setName (t);                                  // the tag itself; the text is what you read
         b->setClickingTogglesState (false);
         b->setColour (TextButton::buttonOnColourId, Colour (0xff7c9cff));
-        b->onClick = [this, b] { activeTag = b->getButtonText(); applyFilter(); };
+        b->onClick = [this, b] { activeTag = b->getName(); applyFilter(); };
         addAndMakeVisible (b);
     }
     closeBtn.onClick = [this] { if (onClose) onClose(); };
@@ -1034,7 +1206,7 @@ void PresetBrowser::refresh()
 
 void PresetBrowser::applyFilter()
 {
-    for (auto* b : tagButtons) b->setToggleState (b->getButtonText() == activeTag, dontSendNotification);
+    for (auto* b : tagButtons) b->setToggleState (b->getName() == activeTag, dontSendNotification);
     const auto words = StringArray::fromTokens (search.getText().toLowerCase(), " ", "\"");
     shown.clear();
     for (auto& e : all)
@@ -1094,7 +1266,7 @@ void PresetBrowser::paintListBoxItem (int row, Graphics& g, int w, int h, bool s
     g.setColour (ocui::textDim);
     g.drawText (e.chain, split, 2, w - split - 10, h / 2, Justification::centredLeft, true);
     g.setColour (ocui::textDim.withAlpha (0.8f));
-    g.drawText (e.tags.joinIntoString ("  "), split, h / 2 - 1, w - split - 10, h / 2, Justification::centredLeft, true);
+    g.drawText ([&] { StringArray t; for (auto& x : e.tags) t.add (tagLabel (x)); return t.joinIntoString ("  "); }(), split, h / 2 - 1, w - split - 10, h / 2, Justification::centredLeft, true);
 }
 
 void PresetBrowser::paint (Graphics& g)
@@ -1105,7 +1277,7 @@ void PresetBrowser::paint (Graphics& g)
     g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (0.5f), 14.0f, 1.0f);
     g.setColour (ocui::textDim);
     g.setFont (Font (12.0f));
-    g.drawText (String (shown.size()) + " of " + String (all.size()) + " presets  |  click to load, double-click to load and close, click the star for favourites",
+    g.drawText (tr (String (shown.size()) + " of " + String (all.size()) + " presets  |  click to load, double-click to load and close, click the star for favourites"),
                 getLocalBounds().reduced (18, 10).removeFromBottom (18), Justification::centredLeft);
 }
 
@@ -1191,7 +1363,7 @@ void RoutingPanel::paint (Graphics& g)
 {
     g.fillAll (ocui::bg0);
     g.setColour (ocui::text); g.setFont (Font (15.0f, Font::bold));
-    g.drawText ("Signal routing", 12, 8, 300, 22, Justification::centredLeft);
+    g.drawText (tr ("Signal routing"), 12, 8, 300, 22, Justification::centredLeft);
     // little flow diagram: main > split > A / B > merge > main
     auto d = diagram.toFloat();
     if (d.isEmpty()) return;
@@ -1237,6 +1409,304 @@ void RoutingPanel::resized()
     auto ra = a.removeFromTop (24), rb = a.removeFromTop (24);
     aLbl.setBounds (ra.removeFromLeft (60)); levelA.setBounds (ra.removeFromLeft (ra.getWidth() / 2 - 6)); ra.removeFromLeft (12); panA.setBounds (ra);
     bLbl.setBounds (rb.removeFromLeft (60)); levelB.setBounds (rb.removeFromLeft (rb.getWidth() / 2 - 6)); rb.removeFromLeft (12); panB.setBounds (rb);
+}
+
+// =====================================================================================
+void StepEditor::paint (Graphics& g)
+{
+    const float w = (float) getWidth() / 8.0f, h = (float) getHeight();
+    g.setColour (ocui::knobBody); g.fillRoundedRectangle (getLocalBounds().toFloat(), 4.0f);
+    for (int i = 0; i < 8; ++i)
+    {
+        auto b = Rectangle<float> (i * w + 2.0f, 2.0f, w - 4.0f, h - 4.0f);
+        g.setColour (i == playing ? Colour (0xffffe066) : Colour (0xffd9b84a).withAlpha (0.75f));
+        g.fillRoundedRectangle (b.withTop (b.getBottom() - jmax (2.0f, b.getHeight() * values[i])), 2.0f);
+    }
+}
+
+void StepEditor::set (const MouseEvent& e)
+{
+    const int i = jlimit (0, 7, (int) (e.position.x / ((float) getWidth() / 8.0f)));
+    values[i] = jlimit (0.0f, 1.0f, 1.0f - e.position.y / (float) getHeight());
+    repaint();
+}
+
+ModPanel::ModPanel (OmniChainProcessor& p) : proc (p)
+{
+    for (int i = 0; i < oc::Engine::kNumMods; ++i)
+    {
+        auto* c = cols.add (new Col());
+        for (int k = 0; k < 5; ++k) c->source.addItem (OmniChainProcessor::kModSources[k], k + 1);
+        for (int k = 0; k < 5; ++k) c->shape.addItem (OmniChainProcessor::kModShapes[k], k + 1);
+        c->sync.addItem ("Free (Hz)", 1);
+        for (int k = 0; k < oc::kNumSync; ++k) c->sync.addItem (String ("Sync ") + oc::kSyncNames[k], k + 2);
+        c->source.setTooltip ("LFO: a steady wave.  Envelope: follows how hard you play.  Steps: an 8-step pattern.  Random: smooth random changes.");
+        c->sync.setTooltip ("Free running in Hz, or locked to the tempo (one cycle per division; Steps: one step per division)");
+        auto slider = [&] (Slider& sl, Label& l, const char* name, double lo, double hi, double mid, const char* suffix)
+        {
+            sl.setSliderStyle (Slider::LinearHorizontal); sl.setRange (lo, hi, 0.0); sl.setSkewFactorFromMidPoint (mid);
+            sl.setTextBoxStyle (Slider::TextBoxRight, false, 62, 18); sl.setTextValueSuffix (suffix); sl.setNumDecimalPlacesToDisplay (2);
+            l.setText (name, dontSendNotification); l.setFont (Font (11.0f, Font::bold)); l.setColour (Label::textColourId, ocui::textDim);
+            addAndMakeVisible (sl); addAndMakeVisible (l);
+        };
+        slider (c->rate, c->rateLbl, "Rate", 0.02, 20.0, 1.0, " Hz");
+        slider (c->attack, c->attackLbl, "Attack", 1.0, 500.0, 30.0, " ms");
+        slider (c->release, c->releaseLbl, "Release", 10.0, 3000.0, 300.0, " ms");
+        slider (c->sens, c->sensLbl, "Sensitivity", 0.0, 100.0, 50.0, " %");
+        c->attack.setNumDecimalPlacesToDisplay (0); c->release.setNumDecimalPlacesToDisplay (0); c->sens.setNumDecimalPlacesToDisplay (0);
+        for (int t = 0; t < 2; ++t)
+        {
+            slider (c->depth[t], c->depthLbl[t], "Depth", -100.0, 100.0, 0.0, " %");
+            c->depth[t].setNumDecimalPlacesToDisplay (0); c->depth[t].setDoubleClickReturnValue (true, 25.0);
+            c->depth[t].getProperties().set ("bipolar", true);
+            c->target[t].onClick = [this, i, t] { pickTarget (i, t); };
+            c->target[t].getProperties().set ("small", true);
+            c->target[t].setTooltip ("The knob this modulator moves (you can also right-click any knob)");
+            addAndMakeVisible (c->target[t]);
+            c->depth[t].onValueChange = [this, i] { store (i); };
+        }
+        for (auto* cb : { &c->source, &c->shape, &c->sync }) { cb->onChange = [this, i] { store (i); }; addAndMakeVisible (*cb); }
+        for (auto* sl : { &c->rate, &c->attack, &c->release, &c->sens }) sl->onValueChange = [this, i] { store (i); };
+        c->steps.onChange = [this, i] { store (i); };
+        addAndMakeVisible (c->steps);
+        load (i);
+    }
+    addMouseListener (this, true);
+    startTimerHz (30);
+}
+
+ModPanel::~ModPanel() { stopTimer(); }
+
+void ModPanel::load (int i)
+{
+    auto& c = *cols[i];
+    const auto d = proc.getMod (i);
+    c.source.setSelectedId (d.source + 1, dontSendNotification);
+    c.shape.setSelectedId (d.shape + 1, dontSendNotification);
+    c.sync.setSelectedId (d.sync + 1, dontSendNotification);
+    c.rate.setValue (d.rateHz, dontSendNotification);
+    c.attack.setValue (d.attackMs, dontSendNotification);
+    c.release.setValue (d.releaseMs, dontSendNotification);
+    c.sens.setValue (d.sens * 100.0, dontSendNotification);
+    for (int k = 0; k < 8; ++k) c.steps.values[k] = d.steps[k];
+    for (int t = 0; t < 2; ++t)
+    {
+        c.depth[t].setValue (d.depth[t] * 100.0, dontSendNotification);
+        c.target[t].setButtonText (d.tSlot[t] < 0 ? String ("Target ") + String (t + 1) + ": none" : proc.describeModTarget (d.tSlot[t], d.tKnob[t]));
+    }
+    const bool on = d.source != 0, env = d.source == 2, lfo = d.source == 1, steps = d.source == 3;
+    const bool timed = on && ! env;
+    c.shape.setVisible (lfo);
+    for (Component* x : { (Component*) &c.sens, (Component*) &c.sensLbl, (Component*) &c.attack, (Component*) &c.attackLbl, (Component*) &c.release, (Component*) &c.releaseLbl }) x->setVisible (env);
+    c.sync.setVisible (timed);
+    const bool free = timed && d.sync == 0;
+    c.rate.setVisible (free); c.rateLbl.setVisible (free);
+    c.steps.setVisible (steps);
+    for (int t = 0; t < 2; ++t) { c.target[t].setEnabled (on); c.depth[t].setEnabled (on && d.tSlot[t] >= 0); c.depthLbl[t].setEnabled (on); }
+    resized();
+    repaint();
+}
+
+void ModPanel::store (int i)
+{
+    auto& c = *cols[i];
+    auto d = proc.getMod (i);
+    d.source = jmax (0, c.source.getSelectedId() - 1);
+    d.shape = jmax (0, c.shape.getSelectedId() - 1);
+    d.sync = jmax (0, c.sync.getSelectedId() - 1);
+    d.rateHz = (float) c.rate.getValue();
+    d.attackMs = (float) c.attack.getValue();
+    d.releaseMs = (float) c.release.getValue();
+    d.sens = (float) c.sens.getValue() * 0.01f;
+    for (int k = 0; k < 8; ++k) d.steps[k] = c.steps.values[k];
+    for (int t = 0; t < 2; ++t) d.depth[t] = (float) c.depth[t].getValue() * 0.01f;
+    proc.setMod (i, d);
+    load (i);
+}
+
+void ModPanel::pickTarget (int i, int t)
+{
+    PopupMenu m;
+    m.addItem (1, "None");
+    for (int s = 0; s < oc::kNumSlots; ++s)
+    {
+        const int type = proc.getSlotType (s);
+        if (type == oc::FxNone) continue;
+        const auto& info = oc::getInfo (type);
+        PopupMenu sub;
+        for (int k = 0; k < oc::kParamsPerSlot; ++k)
+            if (info.params[k].name != nullptr && info.params[k].curve != oc::Curve::Choice) sub.addItem (100 + s * 10 + k, info.params[k].name);
+        m.addSubMenu (String (s + 1) + "  " + info.name, sub);
+    }
+    SafePointer<ModPanel> self (this);
+    m.showMenuAsync (PopupMenu::Options().withTargetComponent (cols[i]->target[t]), [self, i, t] (int r)
+    {
+        if (self == nullptr || r <= 0) return;
+        auto d = self->proc.getMod (i);
+        if (r == 1) d.tSlot[t] = -1;
+        else { d.tSlot[t] = (r - 100) / 10; d.tKnob[t] = (r - 100) % 10; if (std::abs (d.depth[t]) < 0.01f) d.depth[t] = 0.25f; }
+        self->proc.setMod (i, d);
+        self->load (i);
+        if (self->onTouched) self->onTouched();
+    });
+}
+
+void ModPanel::timerCallback()
+{
+    for (int i = 0; i < cols.size(); ++i)
+    {
+        const float v = proc.engine.getModValue (i);
+        if (std::abs (v - shown[i]) > 0.004f) { shown[i] = v; repaint (cols[i]->meter.expanded (2)); }
+        auto& st = cols[i]->steps;
+        if (st.isVisible())
+        {
+            const int pl = jmin (7, (int) (proc.engine.getModPhase (i) * 8.0f));
+            if (pl != st.playing) { st.playing = pl; st.repaint(); }
+        }
+    }
+}
+
+void ModPanel::paint (Graphics& g)
+{
+    g.fillAll (ocui::bg0);
+    g.setColour (ocui::text); g.setFont (Font (15.0f, Font::bold));
+    g.drawText (tr ("Modulation"), 12, 8, 300, 22, Justification::centredLeft);
+    g.setColour (ocui::textDim); g.setFont (Font (11.5f));
+    g.drawText (tr ("Each modulator moves up to two knobs around where you set them. Right-click any knob for a quick assign."), 120, 8, getWidth() - 130, 22, Justification::centredRight);
+    for (int i = 0; i < cols.size(); ++i)
+    {
+        const auto& c = *cols[i];
+        g.setColour (ocui::card); g.fillRoundedRectangle (c.area.toFloat(), 8.0f);
+        g.setColour (ocui::text); g.setFont (Font (14.0f, Font::bold));
+        g.drawText (tr ("Mod " + String (i + 1)), c.area.getX() + 10, c.area.getY() + 6, 80, 20, Justification::centredLeft);
+        // live value: bipolar sources fill from the centre
+        auto mr = c.meter.toFloat();
+        g.setColour (ocui::track); g.fillRoundedRectangle (mr, 3.0f);
+        const int src = c.source.getSelectedId() - 1;
+        const bool bip = src == 1 || src == 4;
+        const float v = jlimit (-1.0f, 1.0f, shown[i]);
+        auto fill = bip ? Rectangle<float> (mr.getCentreX() + jmin (0.0f, v) * mr.getWidth() * 0.5f, mr.getY(), std::abs (v) * mr.getWidth() * 0.5f, mr.getHeight())
+                        : mr.withWidth (jlimit (0.0f, 1.0f, v) * mr.getWidth());
+        g.setColour (Colour (0xffffe066)); g.fillRoundedRectangle (fill, 3.0f);
+    }
+}
+
+void ModPanel::resized()
+{
+    auto a = getLocalBounds().reduced (10);
+    a.removeFromTop (30);
+    const int w = (a.getWidth() - 3 * 8) / 4;
+    for (int i = 0; i < cols.size(); ++i)
+    {
+        auto& c = *cols[i];
+        c.area = Rectangle<int> (a.getX() + i * (w + 8), a.getY(), w, a.getHeight());
+        auto r = c.area.reduced (8, 6);
+        auto top = r.removeFromTop (22);
+        top.removeFromLeft (64);
+        c.meter = top.reduced (0, 7);
+        r.removeFromTop (4);
+        c.source.setBounds (r.removeFromTop (24)); r.removeFromTop (6);
+        auto row = [&r] (Label& l, Slider& sl) { auto x = r.removeFromTop (34); l.setBounds (x.removeFromTop (14)); sl.setBounds (x); r.removeFromTop (2); };
+        auto body = r.removeFromTop (110);
+        {
+            auto r2 = body;
+            std::swap (r, r2);
+            if (c.shape.isVisible()) { c.shape.setBounds (r.removeFromTop (24)); r.removeFromTop (6); }
+            if (c.sync.isVisible()) { c.sync.setBounds (r.removeFromTop (24)); r.removeFromTop (6); }
+            if (c.rate.isVisible()) row (c.rateLbl, c.rate);
+            if (c.steps.isVisible()) c.steps.setBounds (r.removeFromTop (jmin (r.getHeight(), 50)));
+            if (c.sens.isVisible()) { row (c.sensLbl, c.sens); row (c.attackLbl, c.attack); row (c.releaseLbl, c.release); }
+            std::swap (r, r2);
+        }
+        r.removeFromTop (6);
+        for (int t = 0; t < 2; ++t)
+        {
+            c.target[t].setBounds (r.removeFromTop (24)); r.removeFromTop (2);
+            row (c.depthLbl[t], c.depth[t]);
+            r.removeFromTop (4);
+        }
+    }
+}
+
+// =====================================================================================
+LiveView::LiveView (OmniChainProcessor& p) : proc (p) { setInterceptsMouseClicks (true, false); }
+
+void LiveView::resized()
+{
+    auto a = getLocalBounds().reduced (16);
+    auto top = a.removeFromTop (64);
+    closeR = top.removeFromRight (110).reduced (0, 10);
+    top.removeFromRight (16);
+    prevR = top.removeFromLeft (90);
+    nextR = top.removeFromRight (90);
+    nameR = top.reduced (12, 0);
+    a.removeFromTop (14);
+    auto snaps = a.removeFromBottom (96);
+    a.removeFromBottom (16);
+    const int gw = 12, tw = (a.getWidth() - 3 * gw) / 4, th = (a.getHeight() - gw) / 2;
+    for (int s = 0; s < oc::kNumSlots; ++s) slotTiles[s] = Rectangle<int> (a.getX() + (s % 4) * (tw + gw), a.getY() + (s / 4) * (th + gw), tw, th);
+    const int sw = (snaps.getWidth() - 7 * 8) / 8;
+    for (int i = 0; i < 8; ++i) snapTiles[i] = Rectangle<int> (snaps.getX() + i * (sw + 8), snaps.getY(), sw, snaps.getHeight());
+}
+
+void LiveView::paint (Graphics& g)
+{
+    g.fillAll (ocui::bg0.withAlpha (0.97f));
+    auto tile = [&g] (Rectangle<int> r, Colour fill, Colour edge)
+    {
+        g.setColour (fill); g.fillRoundedRectangle (r.toFloat(), 12.0f);
+        g.setColour (edge); g.drawRoundedRectangle (r.toFloat().reduced (1.0f), 12.0f, 2.0f);
+    };
+    tile (prevR, ocui::knobBody, ocui::track); tile (nextR, ocui::knobBody, ocui::track); tile (closeR, ocui::knobBody, ocui::track);
+    g.setColour (ocui::text);
+    g.setFont (Font (34.0f, Font::bold));
+    g.drawText ("<", prevR, Justification::centred); g.drawText (">", nextR, Justification::centred);
+    g.setFont (Font (15.0f, Font::bold)); g.drawText (tr ("Close"), closeR, Justification::centred);
+    g.setFont (Font (30.0f, Font::bold));
+    g.drawFittedText (proc.currentPresetName, nameR, Justification::centred, 1, 0.6f);
+    for (int s = 0; s < oc::kNumSlots; ++s)
+    {
+        const int type = proc.getSlotType (s);
+        const bool empty = type == oc::FxNone;
+        const bool on = ! empty && proc.param (s, "byp")->getValue() < 0.5f;
+        const Colour acc = empty ? ocui::track : Colour (0xff000000 | oc::categoryColour (oc::getInfo (type).category));
+        tile (slotTiles[s], on ? acc.withAlpha (0.35f) : ocui::card, on ? acc : ocui::track);
+        auto r = slotTiles[s].reduced (16, 12);
+        g.setColour (on ? ocui::text : ocui::textDim);
+        g.setFont (Font (16.0f, Font::bold));
+        g.drawText (String (s + 1), r.removeFromTop (22), Justification::centredLeft);
+        g.setFont (Font (28.0f, Font::bold));
+        g.drawFittedText (empty ? String ("-") : String (oc::getInfo (type).name), r.removeFromTop (r.getHeight() - 26), Justification::centred, 2, 0.6f);
+        g.setFont (Font (16.0f, Font::bold));
+        g.setColour (on ? acc.brighter (0.4f) : ocui::textDim);
+        g.drawText (empty ? String() : tr (on ? "ON" : "OFF"), r, Justification::centred);
+    }
+    for (int i = 0; i < 8; ++i)
+    {
+        const bool cur = i == proc.activeSnap, used = proc.snapshotUsed (i) || i == 0;
+        tile (snapTiles[i], cur ? Colour (0xff4fd1a0) : ocui::card, cur ? Colour (0xff4fd1a0) : ocui::track);
+        g.setColour (cur ? Colours::black : (used ? ocui::text : ocui::textDim));
+        g.setFont (Font (20.0f, Font::bold));
+        g.drawFittedText (proc.getSnapshotName (i), snapTiles[i].reduced (6), Justification::centred, 2, 0.6f);
+    }
+}
+
+void LiveView::mouseUp (const MouseEvent& e)
+{
+    const auto pt = e.getPosition();
+    if (closeR.contains (pt)) { if (onClose) onClose(); return; }
+    if (prevR.contains (pt) || nextR.contains (pt)) { proc.stepPreset (prevR.contains (pt) ? -1 : 1); if (onPresetChanged) onPresetChanged(); repaint(); return; }
+    for (int s = 0; s < oc::kNumSlots; ++s)
+        if (slotTiles[s].contains (pt) && proc.getSlotType (s) != oc::FxNone)
+        {
+            auto* b = proc.param (s, "byp");
+            b->beginChangeGesture(); b->setValueNotifyingHost (b->getValue() < 0.5f ? 1.0f : 0.0f); b->endChangeGesture();
+            proc.historyTick (true);
+            repaint();
+            return;
+        }
+    for (int i = 0; i < 8; ++i)
+        if (snapTiles[i].contains (pt)) { proc.historyTick (true); proc.selectSnapshot (i); repaint(); return; }
 }
 
 // =====================================================================================
@@ -1301,7 +1771,7 @@ void TunerOverlay::paint (Graphics& g)
                       : String ("Play a single open string");
     g.drawText (info, r.removeFromTop (40), Justification::centred);
     g.setFont (Font (13.0f));
-    g.drawText ("Output is muted while the tuner is on. Click anywhere here or press Tuner again to close.", r.removeFromTop (30), Justification::centred);
+    g.drawText (tr ("Output is muted while the tuner is on. Click anywhere here or press Tuner again to close."), r.removeFromTop (30), Justification::centred);
 }
 
 // =====================================================================================
@@ -1493,17 +1963,19 @@ OmniChainPanel::OmniChainPanel (OmniChainProcessor& p) : proc (p)
         else if (isPositiveAndBelow (id - 1001, userPresets.size())) proc.loadPresetFile (userPresets[id - 1001]);
         shownPreset = proc.currentPresetName;
     };
+    presetBox.getProperties().set ("noTr", true);
     addAndMakeVisible (presetBox);
     prevBtn.onClick = [this] { stepPreset (-1); };
     nextBtn.onClick = [this] { stepPreset (1); };
     // undo / redo and A/B compare
-    for (auto* b : { &undoBtn, &redoBtn, &aBtn, &bBtn, &abCopyBtn, &browseBtn, &routeBtn }) addAndMakeVisible (*b);
+    for (auto* b : { &undoBtn, &redoBtn, &aBtn, &bBtn, &abCopyBtn, &browseBtn, &routeBtn }) { b->getProperties().set ("small", oc_i18n::current() == oc_i18n::Japanese); addAndMakeVisible (*b); }
     routeBtn.setTooltip ("Signal routing: one chain, or split into two parallel paths (dual amps, wet/dry, parallel compression)");
     routeBtn.onClick = [this]
     {
+        if (routeBox != nullptr) { routeBox->dismiss(); return; }
         auto c = std::make_unique<RoutingPanel> (proc);
         c->setSize (560, 330);
-        CallOutBox::launchAsynchronously (std::move (c), routeBtn.getScreenBounds(), nullptr);
+        routeBox = &CallOutBox::launchAsynchronously (std::move (c), routeBtn.getScreenBounds(), nullptr);
     };
     undoBtn.setTooltip ("Undo the last change (Ctrl+Z / Cmd+Z)");
     redoBtn.setTooltip ("Redo (Ctrl+Shift+Z or Ctrl+Y)");
@@ -1528,6 +2000,7 @@ OmniChainPanel::OmniChainPanel (OmniChainProcessor& p) : proc (p)
         b->setColour (TextButton::textColourOnId, Colours::black);
         b->getProperties().set ("showOn", true);
         b->getProperties().set ("small", true);
+        b->getProperties().set ("noTr", true);
         b->setTooltip ("Snapshot " + String (i + 1) + ": click to switch (delay and reverb tails carry on). Right-click to rename, copy or clear. A new snapshot starts as a copy of the one you're on.");
         b->onClick = [this, i] { userTouched = true; proc.historyTick (true); proc.selectSnapshot (i); };
         b->onRightClick = [this, i] { showSnapshotMenu (i); };
@@ -1581,6 +2054,20 @@ OmniChainPanel::OmniChainPanel (OmniChainProcessor& p) : proc (p)
     }
     addChildComponent (tunerOverlay);
     addChildComponent (browser);
+    addChildComponent (live);
+    live.onClose = [this] { live.setVisible (false); };
+    for (auto* b : { &modBtn, &liveBtn }) { b->getProperties().set ("small", true); addAndMakeVisible (*b); }
+    modBtn.setTooltip ("Modulation: LFOs, an envelope follower, step sequences and random movement for any knob");
+    liveBtn.setTooltip ("Live view: big tiles to switch effects, snapshots and presets on stage");
+    modBtn.onClick = [this]
+    {
+        if (modBox != nullptr) { modBox->dismiss(); return; }
+        auto c = std::make_unique<ModPanel> (proc);
+        c->onTouched = [this] { userTouched = true; };
+        c->setSize (900, 372);
+        modBox = &CallOutBox::launchAsynchronously (std::move (c), modBtn.getScreenBounds(), nullptr);
+    };
+    liveBtn.onClick = [this] { live.setVisible (! live.isVisible()); if (live.isVisible()) live.toFront (true); };
     browser.onClose = [this] { browser.setVisible (false); };
     browseBtn.setTooltip ("Browse presets: search, tags, favourites and your own");
     browseBtn.onClick = [this] { if (browser.isVisible()) { browser.setVisible (false); return; } browser.refresh(); browser.setVisible (true); browser.toFront (true); };
@@ -1591,6 +2078,7 @@ OmniChainPanel::OmniChainPanel (OmniChainProcessor& p) : proc (p)
 OmniChainPanel::~OmniChainPanel()
 {
     stopTimer();
+    for (auto* box : { modBox.getComponent(), routeBox.getComponent() }) delete box;
     setLookAndFeel (nullptr);
 }
 
@@ -1629,11 +2117,11 @@ void OmniChainPanel::savePreset (bool askNewName)
     bool isFactory = false;
     for (auto& f : getFactoryPresets()) if (proc.currentPresetName == f.name) isFactory = true;
     const String suggestion = askNewName ? String() : (isFactory ? proc.currentPresetName + " (mine)" : proc.currentPresetName);
-    auto* aw = new AlertWindow ("Save preset", "Give this sound a name. It's saved in Documents > OmniChain Presets and appears in the preset list.",
+    auto* aw = new AlertWindow (tr ("Save preset"), tr ("Give this sound a name. It's saved in Documents > OmniChain Presets and appears in the preset list."),
                                 MessageBoxIconType::NoIcon, this);
     aw->addTextEditor ("name", suggestion, "Name");
-    aw->addButton ("Save", 1, KeyPress (KeyPress::returnKey));
-    aw->addButton ("Cancel", 0, KeyPress (KeyPress::escapeKey));
+    aw->addButton (tr ("Save"), 1, KeyPress (KeyPress::returnKey));
+    aw->addButton (tr ("Cancel"), 0, KeyPress (KeyPress::escapeKey));
     SafePointer<OmniChainPanel> safe (this);
     aw->enterModalState (true, ModalCallbackFunction::create ([safe, aw] (int r)
     {
@@ -1641,7 +2129,7 @@ void OmniChainPanel::savePreset (bool askNewName)
         const auto name = File::createLegalFileName (aw->getTextEditorContents ("name").trim());
         if (name.isEmpty()) return;
         if (safe->proc.userPresetFile (name).existsAsFile() && name != safe->proc.currentPresetName)
-            AlertWindow::showOkCancelBox (MessageBoxIconType::QuestionIcon, "Replace preset?", "A preset called \"" + name + "\" already exists. Replace it?",
+            AlertWindow::showOkCancelBox (MessageBoxIconType::QuestionIcon, tr ("Replace preset?"), tr ("A preset called") + " \"" + name + "\" " + tr ("already exists. Replace it?"),
                                           "Replace", "Cancel", safe.getComponent(),
                                           ModalCallbackFunction::create ([safe, name] (int ok) { if (safe != nullptr && ok) safe->doSave (name); }));
         else safe->doSave (name);
@@ -1651,7 +2139,7 @@ void OmniChainPanel::savePreset (bool askNewName)
 void OmniChainPanel::doSave (const String& name)
 {
     if (proc.saveUserPreset (name)) { rebuildPresetMenu(); shownPreset = {}; }
-    else AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "Couldn't save", "The preset folder couldn't be written to:\n" + OmniChainProcessor::getUserPresetFolder().getFullPathName());
+    else AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, tr ("Couldn't save"), tr ("The preset folder couldn't be written to:\n") + OmniChainProcessor::getUserPresetFolder().getFullPathName());
 }
 
 void OmniChainPanel::importPreset (const File& f)
@@ -1698,6 +2186,17 @@ void OmniChainPanel::showMoreMenu()
         m.addSeparator();
         m.addItem (30, "MIDI footswitches and pedals...");
     }
+    m.addSeparator();
+    {
+        PopupMenu lang;
+        const auto curLang = OmniChainProcessor::getGlobalSetting ("language");
+        lang.addItem (50, "English", true, curLang != "ja" && curLang != "auto");
+        lang.addItem (51, String::fromUTF8 ("\xe6\x97\xa5\xe6\x9c\xac\xe8\xaa\x9e (Japanese)"), true, curLang == "ja");
+        lang.addItem (52, "Same as my computer", true, curLang == "auto");
+        m.addSubMenu ("Language", lang);
+    }
+    m.addItem (13, "User manual");
+    m.addItem (14, "Community presets");
     SafePointer<OmniChainPanel> safe (this);
     m.showMenuAsync (PopupMenu::Options().withTargetComponent (&loadBtn), [safe] (int r)
     {
@@ -1709,9 +2208,9 @@ void OmniChainPanel::showMoreMenu()
             case 1: safe->savePreset (true); break;
             case 2:
             {
-                auto* aw = new AlertWindow ("Rename preset", "New name:", MessageBoxIconType::NoIcon, safe.getComponent());
+                auto* aw = new AlertWindow (tr ("Rename preset"), tr ("New name:"), MessageBoxIconType::NoIcon, safe.getComponent());
                 aw->addTextEditor ("name", pr.currentPresetName);
-                aw->addButton ("Rename", 1, KeyPress (KeyPress::returnKey)); aw->addButton ("Cancel", 0, KeyPress (KeyPress::escapeKey));
+                aw->addButton (tr ("Rename"), 1, KeyPress (KeyPress::returnKey)); aw->addButton (tr ("Cancel"), 0, KeyPress (KeyPress::escapeKey));
                 aw->enterModalState (true, ModalCallbackFunction::create ([safe, aw, cur] (int ok)
                 {
                     if (safe == nullptr || ! ok) return;
@@ -1723,8 +2222,8 @@ void OmniChainPanel::showMoreMenu()
                 break;
             }
             case 3:
-                AlertWindow::showOkCancelBox (MessageBoxIconType::WarningIcon, "Delete preset?", "Delete \"" + pr.currentPresetName + "\"? This can't be undone.",
-                                              "Delete", "Cancel", safe.getComponent(),
+                AlertWindow::showOkCancelBox (MessageBoxIconType::WarningIcon, tr ("Delete preset?"), tr ("Delete") + " \"" + pr.currentPresetName + "\"? " + tr ("This can't be undone."),
+                                              tr ("Delete"), tr ("Cancel"), safe.getComponent(),
                                               ModalCallbackFunction::create ([safe, cur] (int ok)
                                               {
                                                   if (safe == nullptr || ! ok) return;
@@ -1751,6 +2250,15 @@ void OmniChainPanel::showMoreMenu()
                 });
                 break;
             case 6: OmniChainProcessor::getUserPresetFolder().startAsProcess(); break;
+            case 13: URL ("https://davepomerlo.github.io/omnichain/manual.html").launchInDefaultBrowser(); break;
+            case 14: URL ("https://github.com/davepomerlo/omnichain/tree/main/community-presets").launchInDefaultBrowser(); break;
+            case 50: case 51: case 52:
+            {
+                OmniChainProcessor::setGlobalSetting ("language", r == 50 ? "en" : (r == 51 ? "ja" : "auto"));
+                oc_i18n::set (oc_i18n::fromSetting (OmniChainProcessor::getGlobalSetting ("language")));
+                if (safe->onLanguageChanged) safe->onLanguageChanged();
+                break;
+            }
             case 9: pr.setTrails (! pr.getTrails()); break;
             case 40: case 41: case 42: case 43: pr.quality = r - 40; break;
             case 10: pr.setNamLight (! OmniChainProcessor::getNamLight()); break;
@@ -1821,9 +2329,9 @@ void OmniChainPanel::showSnapshotMenu (int i)
         auto& pr = safe->proc;
         if (r == 1)
         {
-            auto* aw = new AlertWindow ("Rename snapshot", "Name (up to 10 characters):", MessageBoxIconType::NoIcon, safe.getComponent());
+            auto* aw = new AlertWindow (tr ("Rename snapshot"), tr ("Name (up to 10 characters):"), MessageBoxIconType::NoIcon, safe.getComponent());
             aw->addTextEditor ("name", pr.getSnapshotName (i));
-            aw->addButton ("OK", 1, KeyPress (KeyPress::returnKey)); aw->addButton ("Cancel", 0, KeyPress (KeyPress::escapeKey));
+            aw->addButton (tr ("OK"), 1, KeyPress (KeyPress::returnKey)); aw->addButton (tr ("Cancel"), 0, KeyPress (KeyPress::escapeKey));
             aw->enterModalState (true, ModalCallbackFunction::create ([safe, aw, i] (int ok) { if (safe != nullptr && ok) safe->proc.setSnapshotName (i, aw->getTextEditorContents ("name")); }), true);
         }
         else if (r == 2) pr.storeSnapshot (i);
@@ -1935,8 +2443,8 @@ void OmniChainPanel::paint (Graphics& g)
 
     g.setColour (ocui::textDim.withAlpha (0.8f));
     g.setFont (Font (11.5f));
-    g.drawText ("Drag a slot header to reorder  |  right-click a header to save or load effect patches  |  drop .nam / .wav / presets onto the window  |  drag the corner to resize",
-                0, getHeight() - 22, getWidth(), 16, Justification::centred);
+    g.drawText (tr ("Drag a slot header to reorder  |  right-click a header for effect patches, a knob for modulation  |  drop .nam / .wav / presets onto the window"),
+                200, getHeight() - 22, getWidth() - 240, 16, Justification::centred);
 }
 
 void OmniChainPanel::resized()
@@ -1976,10 +2484,15 @@ void OmniChainPanel::resized()
     presetBox.setBounds (pr);
 
     if (standaloneBar != nullptr) standaloneBar->setBounds (area.removeFromTop (46).reduced (16, 2));
-    area.removeFromBottom (26);
+    {
+        auto bottom = area.removeFromBottom (26).reduced (16, 3);
+        modBtn.setBounds (bottom.removeFromLeft (92).withTrimmedBottom (1)); bottom.removeFromLeft (6);
+        liveBtn.setBounds (bottom.removeFromLeft (80).withTrimmedBottom (1));
+    }
     area.reduce (16, 4);
     tunerOverlay.setBounds (area.reduced (60, 40));
     browser.setBounds (area.reduced (40, 10));
+    live.setBounds (area);
     const int gapX = 22, gapY = 26;
     const int cw = (area.getWidth() - 3 * gapX) / 4, ch = (area.getHeight() - gapY) / 2;
     for (int i = 0; i < oc::kNumSlots; ++i)
@@ -1990,11 +2503,23 @@ void OmniChainPanel::resized()
 }
 
 // =====================================================================================
-OmniChainEditor::OmniChainEditor (OmniChainProcessor& p) : AudioProcessorEditor (&p), proc (p), panel (p)
+void OmniChainEditor::buildPanel()
 {
-    baseW = panel.getWidth(); baseH = panel.getHeight();
-    addAndMakeVisible (panel);
-    panel.onScaleChosen = [this] (float sc) { setSize (roundToInt (baseW * sc), roundToInt (baseH * sc)); };
+    panel = std::make_unique<OmniChainPanel> (proc);
+    baseW = panel->getWidth(); baseH = panel->getHeight();
+    addAndMakeVisible (*panel);
+    panel->onScaleChosen = [this] (float sc) { setSize (roundToInt (baseW * sc), roundToInt (baseH * sc)); };
+    panel->onLanguageChanged = [this]
+    {
+        // rebuild after the menu callback has returned (it belongs to the old panel)
+        Component::SafePointer<OmniChainEditor> self (this);
+        MessageManager::callAsync ([self] { if (self == nullptr) return; self->panel.reset(); self->buildPanel(); self->resized(); });
+    };
+}
+
+OmniChainEditor::OmniChainEditor (OmniChainProcessor& p) : AudioProcessorEditor (&p), proc (p)
+{
+    buildPanel();
     setResizable (true, true);
     setResizeLimits (roundToInt (baseW * 0.6), roundToInt (baseH * 0.6), roundToInt (baseW * 2.5), roundToInt (baseH * 2.5));
     getConstrainer()->setFixedAspectRatio ((double) baseW / (double) baseH);
@@ -2007,8 +2532,8 @@ void OmniChainEditor::resized()
 {
     if (! ready || getWidth() <= 0) return;      // ignore the zero-size calls made while the window is being built
     const float sc = (float) getWidth() / (float) baseW;
-    panel.setTransform (AffineTransform::scale (sc));
-    panel.setBounds (0, 0, baseW, baseH);
+    panel->setTransform (AffineTransform::scale (sc));
+    panel->setBounds (0, 0, baseW, baseH);
     proc.setUiScale (sc);
-    panel.showScale (sc);
+    panel->showScale (sc);
 }

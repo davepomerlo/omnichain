@@ -1,4 +1,5 @@
 #pragma once
+#include "I18n.h"
 #include <JuceHeader.h>
 #include "PluginProcessor.h"
 #include "dsp/Tuner.h"
@@ -34,7 +35,24 @@ public:
     juce::Font getTextButtonFont (juce::TextButton& b, int h) override { return (bool) b.getProperties().getWithDefault ("small", false) ? juce::Font (11.0f, juce::Font::bold) : juce::LookAndFeel_V4::getTextButtonFont (b, h); }
     juce::Font getPopupMenuFont() override { return juce::Font (14.0f); }
     juce::Label* createSliderTextBox (juce::Slider&) override;
+    // text is translated as it is drawn (see I18n.h)
+    void drawButtonText (juce::Graphics&, juce::TextButton&, bool over, bool down) override;
+    void drawLabel (juce::Graphics&, juce::Label&) override;
+    void drawPopupMenuItem (juce::Graphics&, const juce::Rectangle<int>& area, bool isSeparator, bool isActive, bool isHighlighted, bool isTicked, bool hasSubMenu,
+                            const juce::String& text, const juce::String& shortcutKeyText, const juce::Drawable* icon, const juce::Colour* textColour) override;
+    void drawPopupMenuSectionHeader (juce::Graphics&, const juce::Rectangle<int>& area, const juce::String& sectionName) override;
+    void getIdealPopupMenuItemSize (const juce::String& text, bool isSeparator, int standardMenuItemHeight, int& idealWidth, int& idealHeight) override;
+    juce::Rectangle<int> getTooltipBounds (const juce::String& tipText, juce::Point<int> screenPos, juce::Rectangle<int> parentArea) override;
+    void drawTooltip (juce::Graphics&, const juce::String& text, int width, int height) override;
 };
+
+// One look shared by every OmniChain window, menu and dialog (set as the default while any editor is open)
+struct SharedLookAndFeel : public LookAndFeel
+{
+    SharedLookAndFeel();
+    ~SharedLookAndFeel() override;
+};
+using oc_i18n::tr;
 
 class Knob : public juce::Component
 {
@@ -55,6 +73,8 @@ class OmniChainPanel;
 void enableMidiLearn (OmniChainProcessor& proc, std::function<void()>& hook, juce::String target);
 // the MIDI mappings menu; openMidiDevices = nullptr hides the "MIDI devices" item (plugins: the host picks the devices)
 void showMidiMenu (OmniChainProcessor& proc, juce::Component* target, std::function<void()> openMidiDevices);
+// right-click menu for an effect knob: modulation (Mod 1-4) and, in the standalone app, MIDI learn
+void enableKnobMenu (OmniChainProcessor& proc, std::function<void()>& hook, int slot, int knob);
 
 // Buttons, timer and progress bar for a Looper slot
 class LooperPanel : public juce::Component, private juce::Timer
@@ -215,6 +235,66 @@ private:
     juce::Rectangle<int> diagram;
 };
 
+// Eight bars to draw a step sequence (drag across them)
+class StepEditor : public juce::Component
+{
+public:
+    float values[8] = {};
+    int playing = -1;
+    std::function<void()> onChange;
+    void paint (juce::Graphics&) override;
+    void mouseDown (const juce::MouseEvent& e) override { set (e); }
+    void mouseDrag (const juce::MouseEvent& e) override { set (e); }
+    void mouseUp (const juce::MouseEvent&) override { if (onChange) onChange(); }
+private:
+    void set (const juce::MouseEvent& e);
+};
+
+// Four modulators, each moving up to two knobs (opened from the Modulation button)
+class ModPanel : public juce::Component, private juce::Timer
+{
+public:
+    explicit ModPanel (OmniChainProcessor& p);
+    ~ModPanel() override;
+    void paint (juce::Graphics&) override;
+    void resized() override;
+    void mouseDown (const juce::MouseEvent&) override { if (onTouched) onTouched(); }
+    std::function<void()> onTouched;
+private:
+    struct Col
+    {
+        juce::ComboBox source, shape, sync;
+        juce::Slider rate, attack, release, sens, depth[2];
+        juce::Label rateLbl, attackLbl, releaseLbl, sensLbl, depthLbl[2];
+        juce::TextButton target[2];
+        StepEditor steps;
+        juce::Rectangle<int> area, meter;
+    };
+    void timerCallback() override;
+    void load (int i);
+    void store (int i);
+    void pickTarget (int i, int t);
+    OmniChainProcessor& proc;
+    juce::OwnedArray<Col> cols;
+    float shown[4] = {};
+};
+
+// Stage mode: big tiles for effects on/off, snapshots and presets (click, touch or footswitch)
+class LiveView : public juce::Component, private juce::Timer
+{
+public:
+    explicit LiveView (OmniChainProcessor& p);
+    void paint (juce::Graphics&) override;
+    void resized() override;
+    void mouseUp (const juce::MouseEvent&) override;
+    void visibilityChanged() override { if (isVisible()) startTimerHz (15); else stopTimer(); }
+    std::function<void()> onClose, onPresetChanged;
+private:
+    void timerCallback() override { repaint(); }
+    OmniChainProcessor& proc;
+    juce::Rectangle<int> slotTiles[oc::kNumSlots], snapTiles[8], prevR, nextR, nameR, closeR;
+};
+
 // Big tuner readout shown over the chain while the tuner is on (standalone app)
 class TunerOverlay : public juce::Component, private juce::Timer
 {
@@ -269,6 +349,7 @@ private:
     bool isUserPreset() const { return proc.userPresetFile (proc.currentPresetName).existsAsFile(); }
 public:
     std::function<void (float)> onScaleChosen;
+    std::function<void()> onLanguageChanged;          // the editor rebuilds the panel in the new language
     int getNewDownloadCount() const { return newDownloads.size(); }
     const juce::Array<juce::File>& getNewDownloads() const { return newDownloads; }
     void rescanDownloads() { newDownloads = OmniChainProcessor::findNewDownloads(); }
@@ -279,12 +360,15 @@ public:
 private:
 
     OmniChainProcessor& proc;
-    ocui::LookAndFeel lnf;
+    juce::SharedResourcePointer<ocui::SharedLookAndFeel> lnfHolder;
+    ocui::LookAndFeel& lnf = *lnfHolder;
     std::unique_ptr<SlotCard> cards[oc::kNumSlots];
     juce::ComboBox presetBox;
     RCButton prevBtn { "<" }, nextBtn { ">" };
     juce::TextButton saveBtn { "Save" }, loadBtn { "More" };
     juce::TextButton undoBtn { "Undo" }, redoBtn { "Redo" }, aBtn { "A" }, bBtn { "B" }, abCopyBtn { "Copy" }, browseBtn { "Browse" }, routeBtn { "Route" };
+    juce::TextButton modBtn { "Modulation" }, liveBtn { "Live view" };
+    juce::Component::SafePointer<juce::CallOutBox> modBox, routeBox;
     int historyTicks = 0;
     juce::OwnedArray<RCButton> snapBtns;
     juce::Label snapLbl;
@@ -308,6 +392,7 @@ private:
     std::unique_ptr<StandaloneBar> standaloneBar;
     TunerOverlay tunerOverlay { proc };
     PresetBrowser browser { proc };
+    LiveView live { proc };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (OmniChainPanel)
 };
@@ -321,7 +406,8 @@ public:
     void resized() override;
 private:
     OmniChainProcessor& proc;
-    OmniChainPanel panel;
+    std::unique_ptr<OmniChainPanel> panel;
+    void buildPanel();
     int baseW = 1220, baseH = 790;
     bool ready = false;
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (OmniChainEditor)

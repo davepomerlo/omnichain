@@ -32,6 +32,12 @@ jobs:
           git clone --depth 1 --branch $NAM_TAG https://github.com/sdatkinson/NeuralAmpModelerCore.git ThirdParty/NeuralAmpModelerCore
           for i in 1 2 3; do git clone --depth 1 --branch $EIGEN_TAG https://gitlab.com/libeigen/eigen.git ThirdParty/eigen && break; rm -rf ThirdParty/eigen; sleep 15; done
           [ -d ThirdParty/eigen ] || git clone --depth 1 --branch $EIGEN_TAG https://github.com/live-clones/eigen.git ThirdParty/eigen   # mirror fallback
+      - name: Check community presets
+        run: python3 tools/validate_presets.py
+      - name: Check the Japanese strings table is up to date
+        run: |
+          python3 tools/i18n/gen.py
+          git diff --exit-code Source/I18nData.inc || { echo "Run tools/i18n/gen.py and commit Source/I18nData.inc"; exit 1; }
       - name: Build and run engine test (all effects, convolver, NAM)
         run: |
           N=ThirdParty/NeuralAmpModelerCore
@@ -96,6 +102,8 @@ jobs:
     env:
       # JUCE 7 uses APIs Apple removed for macOS 15+ targets; target macOS 11 everywhere (incl. JUCE's helper tool)
       MACOSX_DEPLOYMENT_TARGET: "11.0"
+      # Windows code signing through SignPath (free for open source): runs only once the secrets exist (docs/signing.md)
+      SIGNPATH_ON: ${{ secrets.SIGNPATH_API_TOKEN != '' && secrets.SIGNPATH_ORGANIZATION_ID != '' }}
     steps:
       - uses: actions/checkout@v5
 
@@ -174,6 +182,44 @@ jobs:
             eval $RUN "$PV" --strictness-level 10 --validate-in-process --random-seed $seed --timeout-ms 1200000 build/OmniChain_artefacts/Release/VST3/OmniChain.vst3
           done
 
+      - name: Collect the Windows binaries for signing
+        if: runner.os == 'Windows' && env.SIGNPATH_ON == 'true'
+        shell: pwsh
+        run: |
+          $a = "build/OmniChain_artefacts/Release"
+          New-Item -ItemType Directory -Force -Path unsigned | Out-Null
+          Copy-Item -Recurse "$a/VST3/OmniChain.vst3" unsigned/
+          Copy-Item "$a/CLAP/OmniChain.clap" unsigned/
+          Copy-Item "$a/Standalone/OmniChain.exe" unsigned/
+      - name: Upload unsigned binaries
+        id: unsigned-binaries
+        if: runner.os == 'Windows' && env.SIGNPATH_ON == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-windows-binaries
+          path: unsigned/
+      - name: Sign the app and plugins (SignPath)
+        if: runner.os == 'Windows' && env.SIGNPATH_ON == 'true'
+        uses: signpath/github-action-submit-signing-request@v1
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ secrets.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: omnichain
+          signing-policy-slug: ${{ inputs.release != '' && 'release-signing' || 'test-signing' }}
+          artifact-configuration-slug: binaries
+          github-artifact-id: ${{ steps.unsigned-binaries.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: signed
+      - name: Use the signed binaries
+        if: runner.os == 'Windows' && env.SIGNPATH_ON == 'true'
+        shell: pwsh
+        run: |
+          $a = "build/OmniChain_artefacts/Release"
+          Copy-Item -Force "signed/OmniChain.exe" "$a/Standalone/OmniChain.exe"
+          Copy-Item -Force "signed/OmniChain.clap" "$a/CLAP/OmniChain.clap"
+          Copy-Item -Force "signed/OmniChain.vst3/Contents/x86_64-win/OmniChain.vst3" "$a/VST3/OmniChain.vst3/Contents/x86_64-win/OmniChain.vst3"
+          Get-AuthenticodeSignature "$a/Standalone/OmniChain.exe" | Format-List Status, SignerCertificate
+
       - name: Package (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
@@ -194,6 +240,32 @@ jobs:
           & $iscc "installer\OmniChain.iss"
           if ($LASTEXITCODE -ne 0) { exit 1 }
           Get-Item "OmniChain-Windows-Setup.exe" | Format-List Name, Length
+
+      - name: Upload the unsigned installer
+        id: unsigned-installer
+        if: runner.os == 'Windows' && env.SIGNPATH_ON == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-windows-installer
+          path: OmniChain-Windows-Setup.exe
+      - name: Sign the installer (SignPath)
+        if: runner.os == 'Windows' && env.SIGNPATH_ON == 'true'
+        uses: signpath/github-action-submit-signing-request@v1
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ secrets.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: omnichain
+          signing-policy-slug: ${{ inputs.release != '' && 'release-signing' || 'test-signing' }}
+          artifact-configuration-slug: installer
+          github-artifact-id: ${{ steps.unsigned-installer.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: signed-installer
+      - name: Use the signed installer
+        if: runner.os == 'Windows' && env.SIGNPATH_ON == 'true'
+        shell: pwsh
+        run: |
+          Copy-Item -Force "signed-installer/OmniChain-Windows-Setup.exe" "OmniChain-Windows-Setup.exe"
+          Get-AuthenticodeSignature "OmniChain-Windows-Setup.exe" | Format-List Status, SignerCertificate
 
       - name: Test the installer (old copies in the way, then an upgrade over the top)
         if: runner.os == 'Windows'

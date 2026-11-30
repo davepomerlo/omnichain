@@ -56,6 +56,22 @@ public:
     double getSampleRate() const { return sr; }
     std::atomic<bool> trails { true };   // delays / reverbs ring out after bypass instead of being cut
 
+    // Modulators: LFO / envelope follower / 8-step sequencer / random, each moving up to two knobs anywhere in the chain.
+    static constexpr int kNumMods = 4, kModTargets = 2;
+    enum ModSource { ModOff = 0, ModLfo, ModEnvelope, ModSteps, ModRandom };
+    struct ModSettings
+    {
+        std::atomic<int> source { ModOff }, shape { 0 }, sync { 0 };       // shape: sine, triangle, square, saw up, saw down; sync 0 = Hz
+        std::atomic<float> rateHz { 1.0f }, attackMs { 10.0f }, releaseMs { 250.0f }, sens { 0.5f };
+        std::atomic<float> steps[8] {};
+        std::atomic<int> tSlot[kModTargets] { { -1 }, { -1 } }, tKnob[kModTargets] { { 0 }, { 0 } };
+        std::atomic<float> depth[kModTargets] { { 0.0f }, { 0.0f } };    // -1..1 of the knob's range
+    };
+    ModSettings mods[kNumMods];
+    float getModValue (int m) const { return modValue[m].load (std::memory_order_relaxed); }        // for the UI
+    float getModPhase (int m) const { return modPhase[m].load (std::memory_order_relaxed); }
+    float getModOffset (int s, int k) const { return modOffset[s][k].load (std::memory_order_relaxed); }
+
     // Parallel routing: slots [split, merge) run in two paths (bit per slot in 'lanes': 0 = A, 1 = B) that are
     // merged with a level (linear gain) and balance (-1..1) each. split < 0 = one serial chain.
     void setRouting (int split, int merge, uint32_t lanes, float gainA, float gainB, float panA, float panB)
@@ -83,6 +99,13 @@ private:
 
     void processChunk (float* L, float* R, int n, const Context& ctx);
     void processSlot (int si, float* L, float* R, int n, const Context& ctx);
+    void runModulators (int n, const Context& ctx);
+    struct ModRun { double phase = 0; float env = 0, value = 0, held = 0, target = 0; uint32_t rng = 0x1234567u; int lastStep = -1; };
+    ModRun modRun[kNumMods];
+    float modNow[kNumSlots][kParamsPerSlot] = {};
+    std::atomic<float> modOffset[kNumSlots][kParamsPerSlot] {};
+    std::atomic<float> modValue[kNumMods] {}, modPhase[kNumMods] {};
+    bool anyMod = false, modWasOn = false;
     std::atomic<int> rtSplit { -1 }, rtMerge { -1 };
     std::atomic<uint32_t> rtLanes { 0 };
     std::atomic<float> rtGainA { 0.7071f }, rtGainB { 0.7071f }, rtPanA { 0.0f }, rtPanB { 0.0f };

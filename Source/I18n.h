@@ -1,0 +1,13 @@
+#pragma once
+#include <juce_gui_basics/juce_gui_basics.h>
+
+// Interface language. Strings are translated when they are drawn (buttons, labels, menus, tooltips), so most of the
+// code keeps plain English; text that is painted directly or put together from pieces calls oc_i18n::tr().
+namespace oc_i18n
+{
+enum Language { English = 0, Japanese = 1 };
+Language current();
+void set (Language l);            // also picks a font that has the language's characters
+juce::String tr (const juce::String& english);
+Language fromSetting (const juce::String& s);
+}

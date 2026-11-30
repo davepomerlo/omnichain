@@ -4,7 +4,7 @@ An 8-slot effects chain where any slot can hold any of 63 built-in effects, plus
 and a **Neural Amp Modeler (NAM) loader** for free captures of real amps, pedals and cabinets. You can reorder the chain by dragging,
 and the plugin reports **0 samples of latency**. A full 8-slot chain uses about 1–2 % of one CPU core.
 
-**Download page: https://davepomerlo.github.io/omnichain/**
+**Download page: https://davepomerlo.github.io/omnichain/** | **[User manual](https://davepomerlo.github.io/omnichain/manual.html)** | **[Community presets](community-presets/)**
 
 ## Play without a DAW: the OmniChain app
 
@@ -79,6 +79,30 @@ cp -r OmniChain.vst3 ~/.vst3/ && cp -r OmniChain.lv2 ~/.lv2/ && cp OmniChain.cla
 
 The standalone app (`OmniChain.exe` / `OmniChain.app` / `OmniChain`) lets you plug your guitar interface in and play with no DAW needed.
 Set the audio device under *Options → Audio/MIDI settings*.
+
+## New in 2.7
+
+* **Modulation** (**Modulation**, bottom left). Four modulators move any knob in the chain by themselves, each up to
+  two knobs, around the position you set:
+  * **LFO** (sine, triangle, square, saw up or down), **Envelope** (follows how hard you play), **Steps** (draw an
+    8-step pattern) and **Random** (smooth random movement).
+  * Free rate in Hz, or synced to the tempo and locked to the song position while your DAW plays.
+  * Depth can be negative, for example an envelope that closes a filter as you dig in.
+  * Quickest way in: **right-click any knob > Modulate with Mod 1**. A yellow ring round a knob shows the range it
+    sweeps, and a dot shows where it is.
+  * Saved with presets and projects, part of undo, and a moved slot keeps its modulation.
+* **Live view** (bottom left): big tiles for the stage. One per slot to switch effects on and off, one per snapshot,
+  and big preset arrows. Works with a touch screen.
+* **Japanese interface** (**More > Language**): English, 日本語, or the same as your computer. Menus, buttons, tips and
+  every effect description are translated; effect and knob names stay in English, as on most gear. The window
+  switches straight away. Uses Yu Gothic UI on Windows and Hiragino Sans on a Mac.
+* **[User manual](https://davepomerlo.github.io/omnichain/manual.html)**: everything in one page, also under **More > User manual**.
+* **[Community presets](community-presets/)**: a shared collection, also under **More > Community presets**. Every
+  submission is checked automatically. Presets now store factory-library captures and IRs as
+  `OmniChain Library/...` instead of a full path, so they work on any computer and don't carry your user name.
+* **Windows code signing is ready to switch on.** Builds sign the app, the plugins and the installer through the free
+  SignPath Foundation programme as soon as its two secrets are added (see [docs/signing.md](docs/signing.md)).
+  Until then, builds are unsigned as before.
 
 ## New in 2.6
 

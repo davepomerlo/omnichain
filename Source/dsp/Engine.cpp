@@ -174,9 +174,12 @@ void Engine::process (float* L, float* R, int numSamples, const Context& ctx)
     if (maxBlock <= 0) return;
     Context c = ctx;
     int done = 0;
+    anyMod = false;
+    for (auto& m : mods) anyMod |= m.source.load (std::memory_order_relaxed) != ModOff;
+    const int chunk = anyMod ? std::min (maxBlock, 64) : maxBlock;     // modulation updates per chunk: keep chunks short then
     while (done < numSamples)
     {
-        const int n = std::min (maxBlock, numSamples - done);
+        const int n = std::min (chunk, numSamples - done);
         processChunk (L + done, R + done, n, c);
         c.ppq += double (n) * c.bpm / (60.0 * c.sampleRate);
         done += n;
@@ -184,6 +187,81 @@ void Engine::process (float* L, float* R, int numSamples, const Context& ctx)
 }
 
 // one slot: its effect runs on L/R in place (the main chain, or path A / B of a parallel section)
+// Modulators, once per chunk: each makes a value (LFO / random -1..1, envelope / steps 0..1) that is added to its
+// target knobs (normalised, times depth). The knob you set stays the centre; nothing is written back to parameters.
+void Engine::runModulators (int n, const Context& ctx)
+{
+    for (auto& row : modNow) for (auto& v : row) v = 0.0f;
+    if (! anyMod)
+    {
+        if (modWasOn) { for (auto& row : modOffset) for (auto& v : row) v.store (0.0f, std::memory_order_relaxed); for (auto& v : modValue) v.store (0.0f, std::memory_order_relaxed); modWasOn = false; }
+        return;
+    }
+    modWasOn = true;
+    const double dt = double (n) / sr;
+    for (int m = 0; m < kNumMods; ++m)
+    {
+        auto& set = mods[m]; auto& run = modRun[m];
+        const int src = set.source.load (std::memory_order_relaxed);
+        if (src == ModOff) { run.value = 0; modValue[m].store (0.0f, std::memory_order_relaxed); continue; }
+        const int sync = set.sync.load (std::memory_order_relaxed);
+        const bool synced = sync > 0 && sync <= kNumSync;
+        const double cycleBeats = synced ? double (kSyncBeats[sync - 1]) * (src == ModSteps ? 8.0 : 1.0) : 0.0;
+        const double hz = synced ? (ctx.bpm / 60.0) / cycleBeats
+                                 : double (clampf (set.rateHz.load (std::memory_order_relaxed), 0.01f, 40.0f)) / (src == ModSteps ? 8.0 : 1.0);
+        float v = 0.0f;
+        if (src == ModEnvelope)
+        {
+            float pk = 0.0f;
+            for (int i = 0; i < n; ++i) pk = std::max (pk, std::max (std::fabs (dryL[(size_t) i]), std::fabs (dryR[(size_t) i])));
+            const float sens = clampf (set.sens.load (std::memory_order_relaxed), 0.0f, 1.0f);
+            const float lvl = clampf ((gainToDb (pk) + 30.0f + 30.0f * sens) / 36.0f, 0.0f, 1.0f);   // sensitivity shifts the useful range
+            const float ms = lvl > run.env ? set.attackMs.load (std::memory_order_relaxed) : set.releaseMs.load (std::memory_order_relaxed);
+            run.env += (lvl - run.env) * (1.0f - std::exp (-float (dt) * 1000.0f / std::max (1.0f, ms)));
+            v = run.env;
+        }
+        else
+        {
+            const double before = run.phase;
+            if (synced && ctx.playing) run.phase = std::fmod (std::max (0.0, ctx.ppq) / cycleBeats, 1.0);   // locked to the song position
+            else run.phase += dt * hz;
+            const bool wrapped = run.phase >= 1.0 || run.phase < before;
+            run.phase -= std::floor (run.phase);
+            const float ph = (float) run.phase;
+            modPhase[m].store (ph, std::memory_order_relaxed);
+            if (src == ModLfo)
+                switch (set.shape.load (std::memory_order_relaxed))
+                {
+                    case 1:  v = 4.0f * std::fabs (ph - 0.5f) - 1.0f; break;     // triangle
+                    case 2:  v = ph < 0.5f ? 1.0f : -1.0f; break;                // square (the 4 ms knob glide rounds its edges)
+                    case 3:  v = 2.0f * ph - 1.0f; break;                        // saw up
+                    case 4:  v = 1.0f - 2.0f * ph; break;                        // saw down
+                    default: v = fastSin2Pi (ph); break;                         // sine
+                }
+            else if (src == ModRandom)
+            {
+                if (wrapped) { run.rng ^= run.rng << 13; run.rng ^= run.rng >> 17; run.rng ^= run.rng << 5; run.target = float (run.rng >> 8) * (2.0f / 16777216.0f) - 1.0f; }
+                run.held += (run.target - run.held) * (1.0f - std::exp (-float (dt * hz) * 6.0f));   // smoothed sample & hold
+                v = run.held;
+            }
+            else
+            {
+                const int step = std::min (7, (int) (ph * 8.0f));
+                run.held += (set.steps[step].load (std::memory_order_relaxed) - run.held) * (1.0f - std::exp (-float (dt) / 0.003f));
+                v = run.held;
+            }
+        }
+        run.value = v;
+        modValue[m].store (v, std::memory_order_relaxed);
+        for (int t = 0; t < kModTargets; ++t)
+        {
+            const int s = set.tSlot[t].load (std::memory_order_relaxed), k = set.tKnob[t].load (std::memory_order_relaxed);
+            if (s >= 0 && s < kNumSlots && k >= 0 && k < kParamsPerSlot) modNow[s][k] += v * set.depth[t].load (std::memory_order_relaxed);
+        }
+    }
+    for (int s = 0; s < kNumSlots; ++s) for (int k = 0; k < kParamsPerSlot; ++k) modOffset[s][k].store (modNow[s][k], std::memory_order_relaxed);
+}
+
 void Engine::processSlot (int si, float* L, float* R, int n, const Context& ctx)
 {
     const float fadeStep = 1.0f / (0.006f * float (sr));
@@ -233,14 +311,18 @@ void Engine::processSlot (int si, float* L, float* R, int n, const Context& ctx)
     {
         // continuous knobs glide to their target (~25 ms) so automation and knob moves don't zipper
         const float coef = 1.0f - std::exp (-float (n) / (0.025f * float (sr)));
+        const float coefMod = 1.0f - std::exp (-float (n) / (0.004f * float (sr)));
         for (int k = 0; k < kParamsPerSlot; ++k)
         {
             const auto& pi = info.params[k];
             if (pi.name == nullptr || rf.p[k] == nullptr) continue;
-            const float tgt = paramToReal (pi, rf.p[k]->load (std::memory_order_relaxed));
+            float norm = rf.p[k]->load (std::memory_order_relaxed);
+            const bool modded = modNow[si][k] != 0.0f && pi.curve != Curve::Choice;
+            if (modded) norm = clampf (norm + modNow[si][k], 0.0f, 1.0f);
+            const float tgt = paramToReal (pi, norm);
             const bool glide = ! s.snap && pi.curve != Curve::Choice && pi.curve != Curve::Int;
             if (glide && std::fabs (tgt - s.frozen[k]) > 1.0e-4f * std::fabs (pi.max - pi.min))
-                s.frozen[k] += (tgt - s.frozen[k]) * coef;
+                s.frozen[k] += (tgt - s.frozen[k]) * (modded ? coefMod : coef);   // modulated knobs follow faster
             else
                 s.frozen[k] = tgt;
         }
@@ -322,6 +404,7 @@ void Engine::processChunk (float* L, float* R, int n, const Context& ctx)
         pk = std::max (pk, std::max (std::fabs (L[i]), std::fabs (R[i])));
     }
     if (pk > inPeak.load (std::memory_order_relaxed)) inPeak.store (pk, std::memory_order_relaxed);
+    runModulators (n, ctx);
 
     // serial chain, or: split into paths A and B for slots [split, merge), then merge back
     const int sp = rtSplit.load (std::memory_order_relaxed), mg = rtMerge.load (std::memory_order_relaxed);

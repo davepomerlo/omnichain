@@ -1,0 +1,117 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<OmniChainState rtParallel="0" rtSplit="0" rtMerge="4" rtLanes="12" rtLevelA="-3.0"
+                rtLevelB="-3.0" rtPanA="0.0" rtPanB="0.0" res1="" res1b="" res2=""
+                res2b="" res3="" res3b="" res4="" res4b="" presetName="Breathing Pad (example)"
+                formatVersion="3">
+  <PARAM id="in" value="0.0"/>
+  <PARAM id="mix" value="100.0"/>
+  <PARAM id="out" value="0.0"/>
+  <PARAM id="s1_byp" value="0.0"/>
+  <PARAM id="s1_lvl" value="0.0"/>
+  <PARAM id="s1_mix" value="100.0"/>
+  <PARAM id="s1_p1" value="0.4166666567325592"/>
+  <PARAM id="s1_p2" value="0.6467426419258118"/>
+  <PARAM id="s1_p3" value="0.5"/>
+  <PARAM id="s1_p4" value="0.2857142984867096"/>
+  <PARAM id="s1_p5" value="0.5"/>
+  <PARAM id="s1_p6" value="0.5"/>
+  <PARAM id="s1_p7" value="0.5"/>
+  <PARAM id="s1_p8" value="0.5"/>
+  <PARAM id="s1_type" value="5.0"/>
+  <PARAM id="s2_byp" value="0.0"/>
+  <PARAM id="s2_lvl" value="0.0"/>
+  <PARAM id="s2_mix" value="50.0"/>
+  <PARAM id="s2_p1" value="0.4896200001239777"/>
+  <PARAM id="s2_p2" value="0.5"/>
+  <PARAM id="s2_p3" value="0.5554097294807434"/>
+  <PARAM id="s2_p4" value="0.3333333432674408"/>
+  <PARAM id="s2_p5" value="0.699999988079071"/>
+  <PARAM id="s2_p6" value="0.8294821977615356"/>
+  <PARAM id="s2_p7" value="0.5"/>
+  <PARAM id="s2_p8" value="0.5"/>
+  <PARAM id="s2_type" value="14.0"/>
+  <PARAM id="s3_byp" value="0.0"/>
+  <PARAM id="s3_lvl" value="0.0"/>
+  <PARAM id="s3_mix" value="30.0"/>
+  <PARAM id="s3_p1" value="0.6435078382492065"/>
+  <PARAM id="s3_p2" value="0.0"/>
+  <PARAM id="s3_p3" value="0.3181818127632141"/>
+  <PARAM id="s3_p4" value="0.6736209988594055"/>
+  <PARAM id="s3_p5" value="0.0"/>
+  <PARAM id="s3_p6" value="0.1500000059604645"/>
+  <PARAM id="s3_p7" value="0.0"/>
+  <PARAM id="s3_p8" value="0.0"/>
+  <PARAM id="s3_type" value="23.0"/>
+  <PARAM id="s4_byp" value="0.0"/>
+  <PARAM id="s4_lvl" value="0.0"/>
+  <PARAM id="s4_mix" value="35.0"/>
+  <PARAM id="s4_p1" value="0.5"/>
+  <PARAM id="s4_p2" value="0.5484549999237061"/>
+  <PARAM id="s4_p3" value="0.4000000059604645"/>
+  <PARAM id="s4_p4" value="0.2236067950725555"/>
+  <PARAM id="s4_p5" value="0.300000011920929"/>
+  <PARAM id="s4_p6" value="0.0"/>
+  <PARAM id="s4_p7" value="0.0"/>
+  <PARAM id="s4_p8" value="0.6666666865348816"/>
+  <PARAM id="s4_type" value="24.0"/>
+  <PARAM id="s5_byp" value="0.0"/>
+  <PARAM id="s5_lvl" value="0.0"/>
+  <PARAM id="s5_mix" value="100.0"/>
+  <PARAM id="s5_p1" value="0.5"/>
+  <PARAM id="s5_p2" value="0.5"/>
+  <PARAM id="s5_p3" value="0.5"/>
+  <PARAM id="s5_p4" value="0.5"/>
+  <PARAM id="s5_p5" value="0.5"/>
+  <PARAM id="s5_p6" value="0.5"/>
+  <PARAM id="s5_p7" value="0.5"/>
+  <PARAM id="s5_p8" value="0.5"/>
+  <PARAM id="s5_type" value="0.0"/>
+  <PARAM id="s6_byp" value="0.0"/>
+  <PARAM id="s6_lvl" value="0.0"/>
+  <PARAM id="s6_mix" value="100.0"/>
+  <PARAM id="s6_p1" value="0.5"/>
+  <PARAM id="s6_p2" value="0.5"/>
+  <PARAM id="s6_p3" value="0.5"/>
+  <PARAM id="s6_p4" value="0.5"/>
+  <PARAM id="s6_p5" value="0.5"/>
+  <PARAM id="s6_p6" value="0.5"/>
+  <PARAM id="s6_p7" value="0.5"/>
+  <PARAM id="s6_p8" value="0.5"/>
+  <PARAM id="s6_type" value="0.0"/>
+  <PARAM id="s7_byp" value="0.0"/>
+  <PARAM id="s7_lvl" value="0.0"/>
+  <PARAM id="s7_mix" value="100.0"/>
+  <PARAM id="s7_p1" value="0.5"/>
+  <PARAM id="s7_p2" value="0.5"/>
+  <PARAM id="s7_p3" value="0.5"/>
+  <PARAM id="s7_p4" value="0.5"/>
+  <PARAM id="s7_p5" value="0.5"/>
+  <PARAM id="s7_p6" value="0.5"/>
+  <PARAM id="s7_p7" value="0.5"/>
+  <PARAM id="s7_p8" value="0.5"/>
+  <PARAM id="s7_type" value="0.0"/>
+  <PARAM id="s8_byp" value="0.0"/>
+  <PARAM id="s8_lvl" value="0.0"/>
+  <PARAM id="s8_mix" value="100.0"/>
+  <PARAM id="s8_p1" value="0.5"/>
+  <PARAM id="s8_p2" value="0.5"/>
+  <PARAM id="s8_p3" value="0.5"/>
+  <PARAM id="s8_p4" value="0.5"/>
+  <PARAM id="s8_p5" value="0.5"/>
+  <PARAM id="s8_p6" value="0.5"/>
+  <PARAM id="s8_p7" value="0.5"/>
+  <PARAM id="s8_p8" value="0.5"/>
+  <PARAM id="s8_type" value="0.0"/>
+  <PARAM id="snap" value="1.0"/>
+  <Mods>
+    <Mod i="0" src="1" shape="0" sync="0" rate="0.119999997317791" att="10.0"
+         rel="250.0" sens="0.5" steps="1.000,0.000,0.500,0.000,0.750,0.000,0.250,0.000"
+         slot1="3" knob1="0" depth1="0.1500000059604645" slot2="-1" knob2="0"
+         depth2="0.5"/>
+    <Mod i="1" src="2" shape="0" sync="0" rate="1.0" att="20.0" rel="600.0"
+         sens="0.5" steps="1.000,0.000,0.500,0.000,0.750,0.000,0.250,0.000"
+         slot1="1" knob1="1" depth1="-0.300000011920929" slot2="-1" knob2="0"
+         depth2="0.5"/>
+  </Mods>
+</OmniChainState>
