@@ -284,15 +284,28 @@ class LiveView : public juce::Component, private juce::Timer
 {
 public:
     explicit LiveView (OmniChainProcessor& p);
+    ~LiveView() override;
     void paint (juce::Graphics&) override;
     void resized() override;
     void mouseUp (const juce::MouseEvent&) override;
-    void visibilityChanged() override { if (isVisible()) startTimerHz (15); else stopTimer(); }
+    void visibilityChanged() override { if (isVisible()) { bindKnobs(); startTimerHz (15); } else stopTimer(); }
     std::function<void()> onClose, onPresetChanged;
+
+    // Each slot tile has two knobs. What they control is chosen per effect type (right-click a knob) and kept for
+    // every preset: 0-7 = the effect's own knobs, 8 = the slot's Mix, 9 = its Level.
+    static constexpr int kTileKnobs = 2, kCodeMix = 8, kCodeLevel = 9;
+    static int knobChoice (int type, int which);
+    static void setKnobChoice (int type, int which, int code);   // code -1 = back to the default
+    ocui::Knob& tileKnob (int slot, int which) { return knobs[slot][which]; }   // for tests
 private:
-    void timerCallback() override { repaint(); }
+    void timerCallback() override;
+    void bindKnobs();
+    void showKnobMenu (int slot, int which);
     OmniChainProcessor& proc;
     juce::Rectangle<int> slotTiles[oc::kNumSlots], snapTiles[8], prevR, nextR, nameR, closeR;
+    ocui::Knob knobs[oc::kNumSlots][kTileKnobs];
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> att[oc::kNumSlots][kTileKnobs];
+    int boundType[oc::kNumSlots], boundCode[oc::kNumSlots][kTileKnobs];
 };
 
 // Big tuner readout shown over the chain while the tuner is on (standalone app)

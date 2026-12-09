@@ -981,19 +981,48 @@ int main (int argc, char** argv)
             ex.setMod (0, a); ex.setMod (1, b);
             ex.savePresetFile (File (outDir + "/Breathing Pad (example).ocpreset"));
         }
-        // live view: tiles switch effects and snapshots
+        // live view: tiles switch effects and snapshots; each tile has two knobs you can point at any control
         md.selectSnapshot (1); md.setSnapshotName (0, "Verse"); md.setSnapshotName (1, "Solo");
         SharedResourcePointer<ocui::SharedLookAndFeel> lf;
-        LiveView lv (md); lv.setSize (1188, 640);
+        const auto savedChoices = OmniChainProcessor::getGlobalSetting ("liveKnobs");
+        OmniChainProcessor::setGlobalSetting ("liveKnobs", "");
+        LiveView lv (md); lv.setSize (1188, 640); lv.setVisible (true);
+        auto click = [&lv] (float x, float y)
+        {
+            lv.mouseUp (MouseEvent (Desktop::getInstance().getMainMouseSource(), Point<float> (x, y), ModifierKeys(), 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+                                    &lv, &lv, Time::getCurrentTime(), Point<float> (x, y), Time::getCurrentTime(), 1, false));
+        };
         const bool wasOn = md.param (1, "byp")->getValue() < 0.5f;
-        lv.mouseUp (MouseEvent (Desktop::getInstance().getMainMouseSource(), Point<float> (450.0f, 200.0f), ModifierKeys(), 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
-                                &lv, &lv, Time::getCurrentTime(), Point<float> (450.0f, 200.0f), Time::getCurrentTime(), 1, false));
+        click (450.0f, 112.0f);                                       // slot 2's tile, above its knobs
         CHECK ((md.param (1, "byp")->getValue() < 0.5f) != wasOn, "a live tile switches its effect");
-        lv.mouseUp (MouseEvent (Desktop::getInstance().getMainMouseSource(), Point<float> (80.0f, 600.0f), ModifierKeys(), 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
-                                &lv, &lv, Time::getCurrentTime(), Point<float> (80.0f, 600.0f), Time::getCurrentTime(), 1, false));
+        click (450.0f, 112.0f);
+        click (80.0f, 600.0f);
         CHECK (md.activeSnap == 0, "a live tile picks a snapshot");
+        // default knobs: the effect's first two continuous knobs
+        const int t2 = md.getSlotType (1);
+        const int c0 = LiveView::knobChoice (t2, 0), c1 = LiveView::knobChoice (t2, 1);
+        std::printf ("live knobs for %s: %d, %d\n", oc::getInfo (t2).name, c0, c1);
+        CHECK (c0 >= 0 && c0 < oc::kParamsPerSlot && c1 != c0 && oc::getInfo (t2).params[c0].curve != oc::Curve::Choice, "tile knobs default to the effect's main knobs");
+        auto& k0 = lv.tileKnob (1, 0);
+        CHECK (k0.isVisible() && k0.getWidth() > 60 && k0.name.getText() == String (oc::getInfo (t2).params[c0].name).toUpperCase(), "tile knob shows its control");
+        k0.slider.setValue (0.83, sendNotificationSync);
+        CHECK (std::abs (md.param (1, "p" + String (c0 + 1))->getValue() - 0.83f) < 0.01f, "turning a tile knob moves the effect's knob");
+        // point the second knob at Mix: kept for this effect type in every preset
+        LiveView::setKnobChoice (t2, 1, LiveView::kCodeMix);
+        lv.setVisible (false); lv.setVisible (true);
+        auto& k1 = lv.tileKnob (1, 1);
+        k1.slider.setValue (40.0, sendNotificationSync);
+        CHECK (LiveView::knobChoice (t2, 1) == LiveView::kCodeMix && k1.name.getText() == "MIX" && std::abs (md.param (1, "mix")->convertFrom0to1 (md.param (1, "mix")->getValue()) - 40.0f) < 0.6f,
+               "a tile knob can control Mix");
+        CHECK (LiveView::knobChoice (oc::FxChorus == t2 ? oc::FxPhaser : oc::FxChorus, 1) != LiveView::kCodeMix, "the choice is per effect type");
+        LiveView::setKnobChoice (t2, 1, -1);
+        CHECK (LiveView::knobChoice (t2, 1) == c1, "back to the default");
+        CHECK (! lv.tileKnob (7, 0).isVisible() || md.getSlotType (7) != oc::FxNone, "empty slots have no knobs");
+        lv.setVisible (false); lv.setVisible (true);
+        MessageManager::getInstance()->runDispatchLoopUntil (100);
         auto img = lv.createComponentSnapshot (lv.getLocalBounds(), true, 1.0f);
         { File f (outDir + "/omnichain_v27_live.png"); f.deleteFile(); FileOutputStream os (f); PNGImageFormat().writeImageToStream (img, os); }
+        OmniChainProcessor::setGlobalSetting ("liveKnobs", savedChoices);
     }
 
     // 23. v2.7: Japanese interface (translated as drawn; numbers survive the templates)

@@ -80,6 +80,12 @@ cp -r OmniChain.vst3 ~/.vst3/ && cp -r OmniChain.lv2 ~/.lv2/ && cp OmniChain.cla
 The standalone app (`OmniChain.exe` / `OmniChain.app` / `OmniChain`) lets you plug your guitar interface in and play with no DAW needed.
 Set the audio device under *Options → Audio/MIDI settings*.
 
+## New in 2.7.1
+
+* **Knobs in Live view.** Each effect tile now has two big knobs, starting on the effect's two main controls.
+  Right-click one to choose what it controls (any of the effect's knobs, its Mix or its Level); the choice is kept
+  for that effect in every preset. Click the tile anywhere else to switch the effect on or off, as before.
+
 ## New in 2.7
 
 * **Modulation** (**Modulation**, bottom left). Four modulators move any knob in the chain by themselves, each up to

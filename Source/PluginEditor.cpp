@@ -1,4 +1,6 @@
 #include "PluginEditor.h"
+#include <array>
+#include <map>
 #if JucePlugin_Build_Standalone
  #include <juce_audio_plugin_client/Standalone/juce_StandaloneFilterWindow.h>
 #endif
@@ -1629,7 +1631,176 @@ void ModPanel::resized()
 }
 
 // =====================================================================================
-LiveView::LiveView (OmniChainProcessor& p) : proc (p) { setInterceptsMouseClicks (true, false); }
+// ---- tile knobs: which control each one shows, per effect type, in the global settings ("type:a,b;type:a,b")
+static std::map<int, std::array<int, 2>> readKnobChoices()
+{
+    std::map<int, std::array<int, 2>> m;
+    StringArray items; items.addTokens (OmniChainProcessor::getGlobalSetting ("liveKnobs"), ";", "");
+    for (auto& it : items)
+    {
+        const int t = it.upToFirstOccurrenceOf (":", false, false).getIntValue();
+        StringArray c; c.addTokens (it.fromFirstOccurrenceOf (":", false, false), ",", "");
+        if (c.size() == 2) m[t] = { jlimit (-1, 9, c[0].getIntValue()), jlimit (-1, 9, c[1].getIntValue()) };
+    }
+    return m;
+}
+
+static bool knobCodeValid (int type, int code)
+{
+    if (code == LiveView::kCodeMix || code == LiveView::kCodeLevel) return type != oc::FxNone;
+    return isPositiveAndBelow (code, oc::kParamsPerSlot) && oc::getInfo (type).params[code].name != nullptr;
+}
+
+int LiveView::knobChoice (int type, int which)
+{
+    const auto m = readKnobChoices();
+    if (auto it = m.find (type); it != m.end() && knobCodeValid (type, it->second[(size_t) which])) return it->second[(size_t) which];
+    // default: the effect's first two continuous knobs (the Looper's footswitch and record knobs aren't useful here),
+    // then Mix
+    const auto& info = oc::getInfo (type);
+    int found = 0;
+    for (int k = 0; k < oc::kParamsPerSlot; ++k)
+    {
+        const auto& pi = info.params[k];
+        if (pi.name == nullptr || pi.curve == oc::Curve::Choice || (type == oc::FxLooper && (k == 0 || k == 6))) continue;
+        if (found++ == which) return k;
+    }
+    return which == 0 || found == 1 ? kCodeMix : kCodeLevel;
+}
+
+void LiveView::setKnobChoice (int type, int which, int code)
+{
+    auto m = readKnobChoices();
+    auto cur = m.count (type) ? m[type] : std::array<int, 2> { -1, -1 };
+    cur[(size_t) which] = code;
+    if (cur[0] < 0 && cur[1] < 0) m.erase (type); else m[type] = cur;
+    StringArray out;
+    for (auto& [t, c] : m) out.add (String (t) + ":" + String (c[0]) + "," + String (c[1]));
+    OmniChainProcessor::setGlobalSetting ("liveKnobs", out.joinIntoString (";"));
+}
+
+LiveView::LiveView (OmniChainProcessor& p) : proc (p)
+{
+    setInterceptsMouseClicks (true, true);
+    for (int s = 0; s < oc::kNumSlots; ++s)
+    {
+        boundType[s] = -2;
+        for (int w = 0; w < kTileKnobs; ++w)
+        {
+            boundCode[s][w] = -2;
+            auto& kn = knobs[s][w];
+            kn.name.setFont (Font (13.0f, Font::bold));
+            kn.value.setFont (Font (13.0f));
+            kn.slider.onRightClick = [this, s, w] { showKnobMenu (s, w); };
+            addChildComponent (kn);
+        }
+    }
+}
+
+LiveView::~LiveView() { stopTimer(); }
+
+void LiveView::bindKnobs()
+{
+    for (int s = 0; s < oc::kNumSlots; ++s)
+    {
+        const int type = proc.getSlotType (s);
+        const auto& info = oc::getInfo (type);
+        const Colour acc = type == oc::FxNone ? ocui::track : Colour (0xff000000 | oc::categoryColour (info.category));
+        for (int w = 0; w < kTileKnobs; ++w)
+        {
+            auto& kn = knobs[s][w];
+            const int code = type == oc::FxNone ? -1 : knobChoice (type, w);
+            kn.setVisible (code >= 0);
+            if (type == boundType[s] && code == boundCode[s][w]) continue;
+            boundCode[s][w] = code;
+            att[s][w].reset();
+            if (code < 0) continue;
+            const String id = code == kCodeMix ? "mix" : (code == kCodeLevel ? "lvl" : "p" + String (code + 1));
+            att[s][w] = std::make_unique<AudioProcessorValueTreeState::SliderAttachment> (proc.apvts, OmniChainProcessor::pid (s, id), kn.slider);
+            kn.setAccent (acc);
+            if (code < oc::kParamsPerSlot)
+            {
+                const auto& pi = info.params[code];
+                kn.name.setText (String (pi.name).toUpperCase(), dontSendNotification);
+                kn.slider.getProperties().set ("bipolar", pi.min < 0.0f && pi.max > 0.0f && std::abs (pi.min + pi.max) < 1.0e-3f);
+                kn.slider.setDoubleClickReturnValue (true, oc::paramToNorm (pi, pi.def));
+                kn.parser = [type, code] (const String& t, double& out)
+                {
+                    float real = 0.0f;
+                    if (! oc::parseParam (oc::getInfo (type).params[code], t.toStdString(), real)) return false;
+                    out = oc::paramToNorm (oc::getInfo (type).params[code], real);
+                    return true;
+                };
+            }
+            else
+            {
+                kn.name.setText (code == kCodeMix ? "MIX" : "LEVEL", dontSendNotification);
+                kn.slider.getProperties().set ("bipolar", false);
+                kn.slider.setDoubleClickReturnValue (true, code == kCodeMix ? 100.0 : 0.0);
+                kn.parser = nullptr;
+            }
+            kn.slider.setTooltip (kn.name.getText() + "  " + tr ("(right-click to choose what this knob controls)"));
+            kn.value.setText (kn.slider.getTextFromValue (kn.slider.getValue()), dontSendNotification);
+        }
+        boundType[s] = type;
+    }
+}
+
+void LiveView::showKnobMenu (int s, int w)
+{
+    const int type = proc.getSlotType (s);
+    if (type == oc::FxNone) return;
+    const auto& info = oc::getInfo (type);
+    const int cur = knobChoice (type, w);
+    PopupMenu m;
+    m.addSectionHeader (String (info.name) + ": " + tr ("what this knob controls (in every preset)"));
+    for (int k = 0; k < oc::kParamsPerSlot; ++k)
+        if (info.params[k].name != nullptr) m.addItem (100 + k, info.params[k].name, true, cur == k);
+    m.addItem (100 + kCodeMix, "Mix", true, cur == kCodeMix);
+    m.addItem (100 + kCodeLevel, "Level", true, cur == kCodeLevel);
+    m.addSeparator();
+    m.addItem (1, "Back to the default");
+    String target;
+    if (cur < oc::kParamsPerSlot) target = "s" + String (s + 1) + ".p" + String (cur + 1);
+    else if (cur == kCodeMix) target = "s" + String (s + 1) + ".mix";
+    if (proc.usesMidi() && target.isNotEmpty())
+    {
+        m.addSeparator();
+        m.addItem (2, proc.midiMap.indexForTarget (target) >= 0 ? "MIDI learn again" : "MIDI learn: move an expression pedal or knob");
+    }
+    SafePointer<LiveView> self (this);
+    m.showMenuAsync (PopupMenu::Options().withTargetComponent (knobs[s][w].slider), [self, s, w, type, target] (int r)
+    {
+        if (self == nullptr || r <= 0) return;
+        if (r == 2) { self->proc.startMidiLearn (target); return; }
+        setKnobChoice (type, w, r == 1 ? -1 : r - 100);
+        self->bindKnobs();
+        self->repaint();
+    });
+}
+
+void LiveView::timerCallback()
+{
+    bindKnobs();
+    // modulation ring, as on the slot knobs
+    for (int s = 0; s < oc::kNumSlots; ++s)
+        for (int w = 0; w < kTileKnobs; ++w)
+        {
+            const int code = boundCode[s][w];
+            float range = 0.0f;
+            if (code >= 0 && code < oc::kParamsPerSlot)
+                for (auto& md : proc.engine.mods)
+                    if (md.source.load() != oc::Engine::ModOff)
+                        for (int t = 0; t < oc::Engine::kModTargets; ++t)
+                            if (md.tSlot[t].load() == s && md.tKnob[t].load() == code) range += std::abs (md.depth[t].load());
+            auto& props = knobs[s][w].slider.getProperties();
+            props.set ("modRange", range);
+            props.set ("modOfs", range > 0.0f ? proc.engine.getModOffset (s, code) : 0.0f);
+            if (range > 0.0f || (float) (double) props.getWithDefault ("modShown", 0.0) > 0.0f) knobs[s][w].slider.repaint();
+            props.set ("modShown", range);
+        }
+    repaint();
+}
 
 void LiveView::resized()
 {
@@ -1644,7 +1815,15 @@ void LiveView::resized()
     auto snaps = a.removeFromBottom (96);
     a.removeFromBottom (16);
     const int gw = 12, tw = (a.getWidth() - 3 * gw) / 4, th = (a.getHeight() - gw) / 2;
-    for (int s = 0; s < oc::kNumSlots; ++s) slotTiles[s] = Rectangle<int> (a.getX() + (s % 4) * (tw + gw), a.getY() + (s / 4) * (th + gw), tw, th);
+    for (int s = 0; s < oc::kNumSlots; ++s)
+    {
+        slotTiles[s] = Rectangle<int> (a.getX() + (s % 4) * (tw + gw), a.getY() + (s / 4) * (th + gw), tw, th);
+        auto k = slotTiles[s].reduced (12, 10);
+        k.removeFromTop (22 + 38);                       // number row and effect name
+        const int kw = jmin (k.getWidth() / kTileKnobs, k.getHeight() + 16);
+        auto row = k.withSizeKeepingCentre (kw * kTileKnobs, k.getHeight());
+        for (int w = 0; w < kTileKnobs; ++w) knobs[s][w].setBounds (row.removeFromLeft (kw).reduced (6, 0));
+    }
     const int sw = (snaps.getWidth() - 7 * 8) / 8;
     for (int i = 0; i < 8; ++i) snapTiles[i] = Rectangle<int> (snaps.getX() + i * (sw + 8), snaps.getY(), sw, snaps.getHeight());
 }
@@ -1671,15 +1850,20 @@ void LiveView::paint (Graphics& g)
         const bool on = ! empty && proc.param (s, "byp")->getValue() < 0.5f;
         const Colour acc = empty ? ocui::track : Colour (0xff000000 | oc::categoryColour (oc::getInfo (type).category));
         tile (slotTiles[s], on ? acc.withAlpha (0.35f) : ocui::card, on ? acc : ocui::track);
-        auto r = slotTiles[s].reduced (16, 12);
+        auto r = slotTiles[s].reduced (16, 10);
+        auto head = r.removeFromTop (22);
         g.setColour (on ? ocui::text : ocui::textDim);
         g.setFont (Font (16.0f, Font::bold));
-        g.drawText (String (s + 1), r.removeFromTop (22), Justification::centredLeft);
-        g.setFont (Font (28.0f, Font::bold));
-        g.drawFittedText (empty ? String ("-") : String (oc::getInfo (type).name), r.removeFromTop (r.getHeight() - 26), Justification::centred, 2, 0.6f);
-        g.setFont (Font (16.0f, Font::bold));
-        g.setColour (on ? acc.brighter (0.4f) : ocui::textDim);
-        g.drawText (empty ? String() : tr (on ? "ON" : "OFF"), r, Justification::centred);
+        g.drawText (String (s + 1), head, Justification::centredLeft);
+        if (! empty)
+        {
+            g.setColour (on ? acc.brighter (0.4f) : ocui::textDim);
+            g.drawText (tr (on ? "ON" : "OFF"), head, Justification::centredRight);
+        }
+        g.setColour (on ? ocui::text : ocui::textDim);
+        g.setFont (Font (24.0f, Font::bold));
+        g.drawFittedText (empty ? String ("-") : String (oc::getInfo (type).name), r.removeFromTop (38), Justification::centred, 1, 0.6f);
+        for (auto& kn : knobs[s]) kn.setAlpha (on ? 1.0f : 0.55f);
     }
     for (int i = 0; i < 8; ++i)
     {
@@ -1691,11 +1875,12 @@ void LiveView::paint (Graphics& g)
     }
 }
 
+// a click on a tile (anywhere but its knobs) switches the effect; the knobs take their own clicks
 void LiveView::mouseUp (const MouseEvent& e)
 {
-    const auto pt = e.getPosition();
+    const auto pt = e.getEventRelativeTo (this).getPosition();
     if (closeR.contains (pt)) { if (onClose) onClose(); return; }
-    if (prevR.contains (pt) || nextR.contains (pt)) { proc.stepPreset (prevR.contains (pt) ? -1 : 1); if (onPresetChanged) onPresetChanged(); repaint(); return; }
+    if (prevR.contains (pt) || nextR.contains (pt)) { proc.stepPreset (prevR.contains (pt) ? -1 : 1); if (onPresetChanged) onPresetChanged(); bindKnobs(); repaint(); return; }
     for (int s = 0; s < oc::kNumSlots; ++s)
         if (slotTiles[s].contains (pt) && proc.getSlotType (s) != oc::FxNone)
         {
@@ -2058,7 +2243,7 @@ OmniChainPanel::OmniChainPanel (OmniChainProcessor& p) : proc (p)
     live.onClose = [this] { live.setVisible (false); };
     for (auto* b : { &modBtn, &liveBtn }) { b->getProperties().set ("small", true); addAndMakeVisible (*b); }
     modBtn.setTooltip ("Modulation: LFOs, an envelope follower, step sequences and random movement for any knob");
-    liveBtn.setTooltip ("Live view: big tiles to switch effects, snapshots and presets on stage");
+    liveBtn.setTooltip ("Live view: big tiles to switch effects, snapshots and presets on stage, with two knobs per effect");
     modBtn.onClick = [this]
     {
         if (modBox != nullptr) { modBox->dismiss(); return; }

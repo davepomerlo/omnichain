@@ -331,3 +331,10 @@ tag:Modulation	モジュレーション
 tag:All	すべて
 tag:Favourites	お気に入り
 tag:Mine	マイプリセット
+what this knob controls (in every preset)	このノブで操作するもの（すべてのプリセット共通）
+(right-click to choose what this knob controls)	（右クリックで操作するものを選択）
+Back to the default	デフォルトに戻す
+MIDI learn again	もう一度MIDIラーン
+Mix	Mix
+Level	Level
+Live view: big tiles to switch effects, snapshots and presets on stage, with two knobs per effect	ライブビュー: ステージ向けの大きなタイルでエフェクト、スナップショット、プリセットを切り替え、エフェクトごとに2つのノブで調整
