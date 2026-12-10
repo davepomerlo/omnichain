@@ -279,7 +279,7 @@ void enableKnobMenu (OmniChainProcessor& proc, std::function<void()>& hook, int 
         {
             m.addSeparator();
             const int idx = pr.midiMap.indexForTarget (target);
-            if (idx >= 0) { m.addItem (1, "MIDI learn again (now: " + MidiMap::describeSource (pr.midiMap.bindings.getReference (idx)) + ")"); m.addItem (2, "Forget this MIDI mapping"); }
+            if (idx >= 0) { m.addItem (1, oc_i18n::trf ("MIDI learn again (now: %1)", { MidiMap::describeSource (pr.midiMap.bindings.getReference (idx)) })); m.addItem (2, "Forget this MIDI mapping"); }
             else m.addItem (1, "MIDI learn: move an expression pedal or knob");
         }
         m.showMenuAsync (PopupMenu::Options(), [pp, slot, knob, target] (int r)
@@ -321,7 +321,7 @@ void enableMidiLearn (OmniChainProcessor& proc, std::function<void()>& hook, Str
         if (idx >= 0)
         {
             const auto& b = pr.midiMap.bindings.getReference (idx);
-            m.addItem (1, "MIDI learn again (now: " + MidiMap::describeSource (b) + ")");
+            m.addItem (1, oc_i18n::trf ("MIDI learn again (now: %1)", { MidiMap::describeSource (b) }));
             if (kind != MidiTargetKind::Continuous && b.source != MidiBinding::Program)
                 m.addItem (3, "Latching pedal (sends on / off on alternate presses)", true, b.latching);
             m.addItem (2, "Forget this MIDI mapping");
@@ -724,10 +724,10 @@ void SlotCard::showLoadMenu()
     m.addItem (4, "Browse TONE3000 (opens your browser)");
     if (waiting > 0)
     {
-        m.addItem (5, "Import " + String (waiting) + " new download" + (waiting == 1 ? "" : "s") + " from " + OmniChainProcessor::getInboxFolder().getFileName());
+        m.addItem (5, oc_i18n::trf ("Import " + String (waiting) + " new download" + (waiting == 1 ? "" : "s") + " from %1", { OmniChainProcessor::getInboxFolder().getFileName() }));
         m.addItem (7, "Ignore these downloads");
     }
-    else m.addItem (5, "No new captures in " + OmniChainProcessor::getInboxFolder().getFileName() + " yet", false);
+    else m.addItem (5, oc_i18n::trf ("No new captures in %1 yet", { OmniChainProcessor::getInboxFolder().getFileName() }), false);
     m.addItem (3, "Import files by hand (.nam / .wav / .zip)...");
     const auto root = OmniChainProcessor::getLibraryFolder().getChildFile (nam ? "NAM" : "IR");
     const auto mine = OmniChainProcessor::getContentFolder (nam);
@@ -742,7 +742,7 @@ void SlotCard::showLoadMenu()
     {
         m.addSectionHeader ("Factory library (58 captures + 102 IRs): not found");
         libraryZip = OmniChainProcessor::findLibraryZip();
-        if (libraryZip.existsAsFile()) m.addItem (20, "Install it now from " + libraryZip.getFileName() + " (in your " + libraryZip.getParentDirectory().getFileName() + ")");
+        if (libraryZip.existsAsFile()) m.addItem (20, oc_i18n::trf ("Install it now from %1 (in your %2)", { libraryZip.getFileName(), libraryZip.getParentDirectory().getFileName() }));
         m.addItem (21, "I have it: pick the zip or the OmniChain Library folder...");
         m.addItem (2, "Download it (OmniChain-Library.zip, 10 MB), then come back here");
     }
@@ -2044,7 +2044,7 @@ void showMidiMenu (OmniChainProcessor& proc, Component* target, std::function<vo
     PopupMenu m;
     m.addSectionHeader ("MIDI footswitches and pedals");
     m.addItem (-1, "To map one: right-click any knob or button, choose MIDI learn, then press the switch", false);
-    if (mm.learnTarget.isNotEmpty()) m.addItem (3, "Cancel MIDI learn (" + proc.describeMidiTarget (mm.learnTarget) + ")");
+    if (mm.learnTarget.isNotEmpty()) m.addItem (3, oc_i18n::trf ("Cancel MIDI learn (%1)", { proc.describeMidiTarget (mm.learnTarget) }));
     m.addSeparator();
     if (mm.bindings.isEmpty()) m.addItem (-1, "No mappings yet", false);
     for (int i = 0; i < mm.bindings.size(); ++i)
@@ -2363,7 +2363,7 @@ void OmniChainPanel::showMoreMenu()
     }
     m.addItem (9, "Delay & reverb trails after bypass", true, proc.getTrails());
     m.addItem (10, "NAM: run A2 captures at their Lite size (less CPU)", true, OmniChainProcessor::getNamLight());
-    m.addItem (11, "Downloads folder to watch for captures: " + OmniChainProcessor::getInboxFolder().getFileName() + "...");
+    m.addItem (11, oc_i18n::trf ("Downloads folder to watch for captures: %1...", { OmniChainProcessor::getInboxFolder().getFileName() }));
     const auto lib = OmniChainProcessor::getLibraryFolder();
     m.addItem (12, lib.isDirectory() ? "Open the factory library folder" : "Factory library not found: set it up from a NAM slot's Load menu", lib.isDirectory());
     if (proc.usesMidi() && standaloneBar == nullptr)    // OmniChain MIDI in Logic / MainStage (the app has its own MIDI button)
