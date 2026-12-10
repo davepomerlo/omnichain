@@ -5,18 +5,34 @@
 #include "../Source/I18n.h"
 #include <climits>
 #include <cstdio>
+#include <functional>
+#include <vector>
 #if JUCE_MAC
  #include <CoreText/CoreText.h>
 
-// for the CI log: how Core Text maps a few characters in Hiragino (glyph from the font object, and the font + glyph
-// a Core Text line uses)
+// for the CI log: how Core Text maps and draws a few characters in Hiragino, measured several ways
+static juce::Rectangle<int> cgInk (std::function<void (CGContextRef)> draw)
+{
+    const int w = 300, h = 300;
+    std::vector<uint8_t> px ((size_t) (w * h), 0);
+    auto ctx = CGBitmapContextCreate (px.data(), w, h, 8, w, nullptr, kCGImageAlphaOnly);
+    CGContextSetGrayFillColor (ctx, 1, 1);
+    CGContextSetTextPosition (ctx, 50, 80);
+    draw (ctx);
+    CGContextRelease (ctx);
+    int x0 = INT_MAX, y0 = INT_MAX, x1 = -1, y1 = -1;
+    for (int y = 0; y < h; ++y) for (int x = 0; x < w; ++x)
+        if (px[(size_t) (y * w + x)] > 100) { x0 = juce::jmin (x0, x); y0 = juce::jmin (y0, y); x1 = juce::jmax (x1, x); y1 = juce::jmax (y1, y); }
+    return x1 < 0 ? juce::Rectangle<int>() : juce::Rectangle<int> (x0, y0, x1 - x0 + 1, y1 - y0 + 1);
+}
+
 static void describeHiragino()
 {
     auto font = CTFontCreateWithName (CFSTR ("HiraginoSans-W3"), 100, nullptr);
-    for (UniChar ch : { (UniChar) 'l', (UniChar) '.', (UniChar) 0x3042 })
+    for (UniChar ch : { (UniChar) 'l', (UniChar) '.', (UniChar) '-', (UniChar) 0x3042 })
     {
-        CGGlyph direct = 0;
-        CTFontGetGlyphsForCharacters (font, &ch, &direct, 1);
+        CGGlyph g = 0;
+        CTFontGetGlyphsForCharacters (font, &ch, &g, 1);
         auto str = CFStringCreateWithCharacters (nullptr, &ch, 1);
         const void* keys[] = { kCTFontAttributeName };
         const void* values[] = { font };
@@ -24,21 +40,42 @@ static void describeHiragino()
         auto text = CFAttributedStringCreate (nullptr, str, atts);
         auto line = CTLineCreateWithAttributedString (text);
         auto runs = CTLineGetGlyphRuns (line);
-        juce::String runInfo;
+        juce::String info;
         for (CFIndex i = 0; i < CFArrayGetCount (runs); ++i)
         {
             auto run = (CTRunRef) CFArrayGetValueAtIndex (runs, i);
             auto rf = (CTFontRef) CFDictionaryGetValue (CTRunGetAttributes (run), kCTFontAttributeName);
-            CGGlyph g = 0;
-            CTRunGetGlyphs (run, CFRangeMake (0, 1), &g);
+            CGGlyph rg = 0;
+            CTRunGetGlyphs (run, CFRangeMake (0, 1), &rg);
             auto ps = CTFontCopyPostScriptName (rf);
-            runInfo << " run font " << juce::String::fromCFString (ps) << " glyph " << (int) g;
+            info << " | run " << juce::String::fromCFString (ps) << " glyph " << (int) rg;
             CFRelease (ps);
         }
-        std::printf ("  U+%04X: font object glyph %d,%s\n", (unsigned) ch, (int) direct, runInfo.toRawUTF8());
+        auto describe = [] (juce::Rectangle<int> r) { return juce::String (r.getWidth()) + "x" + juce::String (r.getHeight()); };
+        auto pathBox = [&] (CGGlyph gl) { juce::String r ("none"); if (auto p = CTFontCreatePathForGlyph (font, gl, nullptr)) { auto bb = CGPathGetBoundingBox (p); r = juce::String (juce::roundToInt (bb.size.width)) + "x" + juce::String (juce::roundToInt (bb.size.height)); CGPathRelease (p); } return r; };
+        CGRect rect {};
+        CTFontGetBoundingRectsForGlyphs (font, kCTFontOrientationHorizontal, &g, &rect, 1);
+        auto lineInk  = cgInk ([&] (CGContextRef c) { CTLineDraw (line, c); });
+        auto drawInk  = cgInk ([&] (CGContextRef c) { CGPoint pt { 50, 80 }; CTFontDrawGlyphs (font, &g, &pt, 1, c); });
+        auto cgf = CTFontCopyGraphicsFont (font, nullptr);
+        auto showInk  = cgInk ([&] (CGContextRef c) { CGContextSetFont (c, cgf); CGContextSetFontSize (c, 100); CGPoint pt { 50, 80 }; CGContextShowGlyphsAtPositions (c, &g, &pt, 1); });
+        CGFontRelease (cgf);
+        std::printf ("  U+%04X glyph %d%s\n     CTLineDraw %s, CTFontDrawGlyphs %s, CGContextShowGlyphs %s, bounding rect %dx%d, path %s, path of glyph-2 %s\n",
+                     (unsigned) ch, (int) g, info.toRawUTF8(), describe (lineInk).toRawUTF8(), describe (drawInk).toRawUTF8(), describe (showInk).toRawUTF8(),
+                     juce::roundToInt (rect.size.width), juce::roundToInt (rect.size.height), pathBox (g).toRawUTF8(), pathBox ((CGGlyph) (g - 2)).toRawUTF8());
         CFRelease (line); CFRelease (text); CFRelease (atts); CFRelease (str);
     }
     CFRelease (font);
+
+    // and what our typeface reports for "l"
+    oc_i18n::set (oc_i18n::Japanese);
+    auto tf = juce::Font (100.0f).getTypefacePtr();
+    juce::Array<int> glyphs; juce::Array<float> xs;
+    tf->getGlyphPositions ("l", glyphs, xs);
+    juce::Path p;
+    if (! glyphs.isEmpty()) tf->getOutlineForGlyph (glyphs[0], p);
+    std::printf ("  our typeface (%s): 'l' -> glyph %d, outline %.3f x %.3f (font heights)\n", tf->getName().toRawUTF8(),
+                 glyphs.isEmpty() ? -1 : glyphs[0], p.getBounds().getWidth(), p.getBounds().getHeight());
 }
 #endif
 
