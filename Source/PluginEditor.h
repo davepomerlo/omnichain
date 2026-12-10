@@ -34,8 +34,6 @@ public:
     juce::Font getComboBoxFont (juce::ComboBox&) override { return juce::Font (13.0f, juce::Font::bold); }
     juce::Font getTextButtonFont (juce::TextButton& b, int h) override { return (bool) b.getProperties().getWithDefault ("small", false) ? juce::Font (11.0f, juce::Font::bold) : juce::LookAndFeel_V4::getTextButtonFont (b, h); }
     juce::Font getPopupMenuFont() override { return juce::Font (14.0f); }
-    // Japanese on macOS needs its own typeface (see oc_i18n::typefaceFor)
-    juce::Typeface::Ptr getTypefaceForFont (const juce::Font& f) override { if (auto t = oc_i18n::typefaceFor (f)) return t; return juce::LookAndFeel_V4::getTypefaceForFont (f); }
     juce::Label* createSliderTextBox (juce::Slider&) override;
     // text is translated as it is drawn (see I18n.h)
     void drawButtonText (juce::Graphics&, juce::TextButton&, bool over, bool down) override;
