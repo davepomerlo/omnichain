@@ -123,5 +123,21 @@ juce::String trf (const juce::String& english, const juce::StringArray& args)
     return out;
 }
 
-}
 
+juce::Typeface::Ptr typefaceFor (const juce::Font& f)
+{
+   #if JUCE_MAC
+    // Hiragino names its weights W0-W9, so JUCE's "Regular" and "Bold" match nothing and it takes the first style it
+    // finds: hairline W0, for bold text too. Ask for W3 (regular) and W6 (bold) by name instead.
+    const auto& cjk = japaneseFontName();
+    if (current() == Japanese && cjk.isNotEmpty() && f.getTypefaceName() == juce::Font::getDefaultSansSerifFontName())
+    {
+        const juce::String want (f.isBold() ? "W6" : "W3");
+        if (juce::Font::findAllTypefaceStyles (cjk).contains (want))
+            return juce::Typeface::createSystemTypefaceFor (juce::Font (cjk, want, f.getHeight()));
+    }
+   #endif
+    juce::ignoreUnused (f);
+    return nullptr;
+}
+}

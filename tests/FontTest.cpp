@@ -12,6 +12,16 @@ using namespace juce;
 static int failures = 0;
 #define CHECK(c, msg) do { if (! (c)) { std::printf ("FAIL: %s\n", msg); ++failures; } } while (0)
 
+// the same hook as ocui::LookAndFeel (PluginEditor.h)
+struct TestLookAndFeel : public LookAndFeel_V4
+{
+    Typeface::Ptr getTypefaceForFont (const Font& f) override
+    {
+        if (auto t = oc_i18n::typefaceFor (f)) return t;
+        return LookAndFeel_V4::getTypefaceForFont (f);
+    }
+};
+
 
 static Rectangle<int> ink (const Font& font, const String& text, bool native)
 {
@@ -36,7 +46,7 @@ static Shapes measure (const Font& f, bool native) { return { ink (f, "l", nativ
 
 static bool looksRight (const Shapes& s)
 {
-    return s.l.getHeight() > 3 * s.l.getWidth()
+    return s.l.getHeight() > 3 * s.l.getWidth() && s.l.getWidth() >= 6     // not a hairline weight
         && ! s.dot.isEmpty() && s.dot.getWidth() < 30 && s.dot.getHeight() < 30
         && s.dash.getWidth() * 2 > s.dash.getHeight() * 3;
 }
@@ -50,7 +60,7 @@ static void print (const char* what, const Shapes& s)
 int main()
 {
     ScopedJuceInitialiser_GUI init;
-    LookAndFeel_V4 lf;
+    TestLookAndFeel lf;
     LookAndFeel::setDefaultLookAndFeel (&lf);
     std::printf ("Japanese font on this computer: \"%s\"\n", oc_i18n::japaneseFont().toRawUTF8());
 
@@ -68,6 +78,9 @@ int main()
                 print (what.toRawUTF8(), s);
                 CHECK (looksRight (s), ("Latin letters have the wrong shapes: " + what).toRawUTF8());
 
+               #if JUCE_MAC
+                if (bold) CHECK (s.l.getWidth() > measure (Font (120.0f), native).l.getWidth(), ("bold is heavier than regular: " + what).toRawUTF8());
+               #endif
                 if (lang == oc_i18n::Japanese && oc_i18n::japaneseFont().isNotEmpty())
                 {
                     // a missing character draws the same box every time, so different characters must differ
