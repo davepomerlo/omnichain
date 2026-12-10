@@ -128,7 +128,8 @@ jobs:
         shell: bash
         run: |
           curl -fL -o asiosdk.zip https://download.steinberg.net/sdk_downloads/ASIO-SDK_2.3.4_2025-10-15.zip
-          unzip -q asiosdk.zip -d asio_tmp
+          # the Windows runner image no longer ships unzip; 7-Zip is there
+          if command -v unzip >/dev/null; then unzip -q asiosdk.zip -d asio_tmp; else 7z x -y -oasio_tmp asiosdk.zip >/dev/null; fi
           H=$(find asio_tmp -name iasiodrv.h | head -1)
           test -n "$H"
           mv "$(dirname "$(dirname "$H")")" ThirdParty/asiosdk
@@ -184,7 +185,7 @@ jobs:
             Linux)   Z=pluginval_Linux.zip;   PV=./pluginval; RUN="xvfb-run -a -s \"-screen 0 1920x1080x24\"" ;;
           esac
           curl -fsSL -o pv.zip "https://github.com/Tracktion/pluginval/releases/download/v1.0.4/$Z"
-          unzip -oq pv.zip
+          if command -v unzip >/dev/null; then unzip -oq pv.zip; else 7z x -y pv.zip >/dev/null; fi   # no unzip on the Windows image
           for seed in 193 695; do
             eval $RUN "$PV" --strictness-level 10 --validate-in-process --random-seed $seed --timeout-ms 1200000 build/OmniChain_artefacts/Release/VST3/OmniChain.vst3
           done
