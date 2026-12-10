@@ -24,7 +24,7 @@ static void describeHiragino()
         auto text = CFAttributedStringCreate (nullptr, str, atts);
         auto line = CTLineCreateWithAttributedString (text);
         auto runs = CTLineGetGlyphRuns (line);
-        String runInfo;
+        juce::String runInfo;
         for (CFIndex i = 0; i < CFArrayGetCount (runs); ++i)
         {
             auto run = (CTRunRef) CFArrayGetValueAtIndex (runs, i);
@@ -32,7 +32,7 @@ static void describeHiragino()
             CGGlyph g = 0;
             CTRunGetGlyphs (run, CFRangeMake (0, 1), &g);
             auto ps = CTFontCopyPostScriptName (rf);
-            runInfo << " run font " << String::fromCFString (ps) << " glyph " << (int) g;
+            runInfo << " run font " << juce::String::fromCFString (ps) << " glyph " << (int) g;
             CFRelease (ps);
         }
         std::printf ("  U+%04X: font object glyph %d,%s\n", (unsigned) ch, (int) direct, runInfo.toRawUTF8());
