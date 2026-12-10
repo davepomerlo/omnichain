@@ -5,6 +5,42 @@
 #include "../Source/I18n.h"
 #include <climits>
 #include <cstdio>
+#if JUCE_MAC
+ #include <CoreText/CoreText.h>
+
+// for the CI log: how Core Text maps a few characters in Hiragino (glyph from the font object, and the font + glyph
+// a Core Text line uses)
+static void describeHiragino()
+{
+    auto font = CTFontCreateWithName (CFSTR ("HiraginoSans-W3"), 100, nullptr);
+    for (UniChar ch : { (UniChar) 'l', (UniChar) '.', (UniChar) 0x3042 })
+    {
+        CGGlyph direct = 0;
+        CTFontGetGlyphsForCharacters (font, &ch, &direct, 1);
+        auto str = CFStringCreateWithCharacters (nullptr, &ch, 1);
+        const void* keys[] = { kCTFontAttributeName };
+        const void* values[] = { font };
+        auto atts = CFDictionaryCreate (nullptr, keys, values, 1, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+        auto text = CFAttributedStringCreate (nullptr, str, atts);
+        auto line = CTLineCreateWithAttributedString (text);
+        auto runs = CTLineGetGlyphRuns (line);
+        String runInfo;
+        for (CFIndex i = 0; i < CFArrayGetCount (runs); ++i)
+        {
+            auto run = (CTRunRef) CFArrayGetValueAtIndex (runs, i);
+            auto rf = (CTFontRef) CFDictionaryGetValue (CTRunGetAttributes (run), kCTFontAttributeName);
+            CGGlyph g = 0;
+            CTRunGetGlyphs (run, CFRangeMake (0, 1), &g);
+            auto ps = CTFontCopyPostScriptName (rf);
+            runInfo << " run font " << String::fromCFString (ps) << " glyph " << (int) g;
+            CFRelease (ps);
+        }
+        std::printf ("  U+%04X: font object glyph %d,%s\n", (unsigned) ch, (int) direct, runInfo.toRawUTF8());
+        CFRelease (line); CFRelease (text); CFRelease (atts); CFRelease (str);
+    }
+    CFRelease (font);
+}
+#endif
 
 using namespace juce;
 
@@ -89,6 +125,7 @@ int main()
     }
 
    #if JUCE_MAC
+    describeHiragino();
     // for the record: what v2.7.1 did (Hiragino named as the default font). Not a failure either way.
     {
         oc_i18n::set (oc_i18n::English);

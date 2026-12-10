@@ -108,28 +108,34 @@ juce::String tr (const juce::String& s)
 
 #if JUCE_MAC
 //==============================================================================
-// Japanese text on macOS. JUCE 7 lays text out with a Core Text line, which may use other fonts for some characters
-// (with Hiragino it uses the system font for Latin letters), and then draws the glyph numbers with the requested font
-// alone. Glyph numbers only mean something in the font they came from, so Latin text came out as the wrong letters.
-// This typeface looks each character up in one font with Core Text's plain character-to-glyph call and draws the
-// outline from that same font, so a glyph number can never be drawn with another font. Characters Hiragino lacks
-// come from the font Core Text suggests for them; the glyph number then records which font it belongs to.
+// Japanese text on macOS. JUCE 7 lays text out with a Core Text line, which uses other fonts for some characters
+// (with Hiragino, the system font for Latin letters), and then draws the glyph numbers with the requested font alone.
+// Glyph numbers only mean something in the font they came from, so Latin text came out as the wrong letters. CI shows
+// that even pairing the Hiragino font object's own glyph lookup and outlines goes wrong the same way. So this asks
+// Core Text which font and glyph it would draw each character with, keeps both, and draws the outline from that font.
+// A glyph number here is (font index << 16) | glyph.
 namespace
 {
 class JapaneseTypeface final : public juce::Typeface
 {
 public:
-    JapaneseTypeface (CTFontRef primary, const juce::String& family, const juce::String& style, bool italic)
-        : Typeface (family, style)
+    JapaneseTypeface (CTFontRef primary, const juce::String& familyName, const juce::String& styleName, bool italic)
+        : Typeface (familyName, styleName)
     {
         fonts.push_back (primary);
+        const short noLigatures = 0;
+        auto zero = CFNumberCreate (nullptr, kCFNumberShortType, &noLigatures);
+        const void* keys[] = { kCTFontAttributeName, kCTLigatureAttributeName };
+        const void* values[] = { primary, zero };
+        attributes = CFDictionaryCreate (nullptr, keys, values, 2, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+        CFRelease (zero);
         const auto a = std::abs ((float) CTFontGetAscent (primary)), d = std::abs ((float) CTFontGetDescent (primary));
         total = a + d;
         ascent = a / total;
         shape = italic ? CGAffineTransformMake (1, 0, 0.15, 1, 0, 0) : CGAffineTransformIdentity;
     }
 
-    ~JapaneseTypeface() override { for (auto f : fonts) CFRelease (f); }
+    ~JapaneseTypeface() override { CFRelease (attributes); for (auto f : fonts) CFRelease (f); }
 
     float getAscent() const override               { return ascent; }
     float getDescent() const override              { return 1.0f - ascent; }
@@ -188,30 +194,38 @@ private:
         if (c >= 0x10000) { const auto v = (uint32_t) c - 0x10000; u[0] = (UniChar) (0xD800 + (v >> 10)); u[1] = (UniChar) (0xDC00 + (v & 0x3FF)); n = 2; }
         else u[0] = (UniChar) c;
 
+        // ask Core Text which font and glyph it would draw this character with (a one-character line), and keep both
         size_t index = 0;
-        CGGlyph g[2] = {};
-        if (c >= 0x20 && ! (CTFontGetGlyphsForCharacters (fonts[0], u, g, n) && g[0] != 0))
+        CGGlyph g = 0;
+        CGSize advance {};
+        if (c >= 0x20)
         {
-            g[0] = 0;
             if (auto str = CFStringCreateWithCharacters (nullptr, u, n))
             {
-                if (auto fallback = CTFontCreateForString (fonts[0], str, CFRangeMake (0, n)))
+                if (auto text = CFAttributedStringCreate (nullptr, str, attributes))
                 {
-                    CGGlyph fg[2] = {};
-                    if (CTFontGetGlyphsForCharacters (fallback, u, fg, n) && fg[0] != 0)
+                    if (auto line = CTLineCreateWithAttributedString (text))
                     {
-                        index = adopt (fallback);
-                        g[0] = fg[0];
+                        auto runs = CTLineGetGlyphRuns (line);
+                        if (CFArrayGetCount (runs) > 0)
+                        {
+                            auto run = (CTRunRef) CFArrayGetValueAtIndex (runs, 0);
+                            auto runFont = (CTFontRef) CFDictionaryGetValue (CTRunGetAttributes (run), kCTFontAttributeName);
+                            if (CTRunGetGlyphCount (run) > 0 && runFont != nullptr)
+                            {
+                                CTRunGetGlyphs (run, CFRangeMake (0, 1), &g);
+                                CTRunGetAdvances (run, CFRangeMake (0, 1), &advance);
+                                index = adopt ((CTFontRef) CFRetain (runFont));
+                            }
+                        }
+                        CFRelease (line);
                     }
-                    else CFRelease (fallback);
+                    CFRelease (text);
                 }
                 CFRelease (str);
             }
         }
-
-        CGSize advance {};
-        if (c >= 0x20) CTFontGetAdvancesForGlyphs (fonts[index], kCTFontOrientationHorizontal, g, &advance, 1);
-        const Glyph result { (int) ((index << 16) | g[0]), (float) advance.width / total };
+        const Glyph result { (int) ((index << 16) | g), (float) advance.width / total };
         cache.emplace (c, result);
         return result;
     }
@@ -241,7 +255,8 @@ private:
     }
 
     std::mutex lock;
-    std::vector<CTFontRef> fonts;                 // [0] is Hiragino; the rest are fallbacks, added as needed
+    std::vector<CTFontRef> fonts;                 // [0] is Hiragino; the rest are the other fonts Core Text picks
+    CFDictionaryRef attributes = nullptr;
     std::unordered_map<juce::juce_wchar, Glyph> cache;
     float total = 1, ascent = 0.8f;
     CGAffineTransform shape;
