@@ -157,6 +157,12 @@ if(OMNICHAIN_TESTS)
         JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_ALSA=0 JUCE_JACK=0 JUCE_MODAL_LOOPS_PERMITTED=1 JUCE_DISPLAY_SPLASH_SCREEN=0)
     target_link_libraries(OmniChainHostTest PRIVATE juce::juce_audio_utils nam_core juce::juce_recommended_config_flags)
 
+    # draws Latin and Japanese text in both languages and checks the letters have the right shapes
+    juce_add_console_app(OmniChainFontTest PRODUCT_NAME "OmniChainFontTest")
+    target_sources(OmniChainFontTest PRIVATE tests/FontTest.cpp Source/I18n.cpp)
+    target_compile_definitions(OmniChainFontTest PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_DISPLAY_SPLASH_SCREEN=0)
+    target_link_libraries(OmniChainFontTest PRIVATE juce::juce_gui_basics juce::juce_recommended_config_flags)
+
     # loads the real built VST3 like a DAW does and checks a NAM capture and an IR change the sound
     juce_add_console_app(OmniChainPluginTest PRODUCT_NAME "OmniChainPluginTest")
     juce_generate_juce_header(OmniChainPluginTest)

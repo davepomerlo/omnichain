@@ -102,7 +102,7 @@ Stop Mod # (off) moving this knob	Mod #（オフ）をこのノブから外す
 (switches can't be modulated)	（スイッチはモジュレーションできません）
 Each modulator moves up to two knobs around where you set them. Right-click any knob for a quick assign.	各モジュレーターは設定した位置を中心に最大2つのノブを動かします。ノブを右クリックするとすぐに割り当てられます。
 LFO: a steady wave.  Envelope: follows how hard you play.  Steps: an 8-step pattern.  Random: smooth random changes.	LFO: 一定の波形。エンベロープ: 弾く強さに追従。ステップ: 8ステップのパターン。ランダム: なめらかなランダム変化。
-Free running in Hz, or locked to the tempo (one cycle per division; Steps: one step per division)	Hz で自由に動かすか、テンポに同期（1周期 = 1音符。ステップは1ステップ = 1音符）
+Free running in Hz, or locked to the tempo (one cycle per division; Steps: one step per division)	Hz で自由に動かすか、テンポに同期（音符の長さごとに1周期。ステップは音符の長さごとに1ステップ）
 The knob this modulator moves (you can also right-click any knob)	このモジュレーターが動かすノブ（ノブを右クリックしても設定できます）
 Modulation: LFOs, an envelope follower, step sequences and random movement for any knob	モジュレーション: LFO、エンベロープフォロワー、ステップシーケンス、ランダムで好きなノブを動かします
 Live view: big tiles to switch effects, snapshots and presets on stage	ライブビュー: ステージ向けの大きなタイルでエフェクト、スナップショット、プリセットを切り替え
@@ -158,7 +158,7 @@ Factory library not found: set it up from a NAM slot's Load menu	ファクトリ
 Factory library (# captures + # IRs): not found	ファクトリーライブラリ（キャプチャ # 個 + IR # 個）: 見つかりません
 Library not installed	ライブラリ未インストール
 Downloads	ダウンロード
-Downloads folder to watch for captures: 	キャプチャを探すダウンロードフォルダ:
+Downloads folder to watch for captures: %1...	キャプチャを探すダウンロードフォルダ: %1...
 Folder where your browser saves downloads	ブラウザがダウンロードを保存するフォルダ
 Community presets	コミュニティプリセット
 User manual	ユーザーマニュアル
@@ -205,7 +205,7 @@ Start now	今すぐ開始
 Click to type an exact value (units like ms, s, kHz, dB or % are understood)	クリックして正確な値を入力（ms、s、kHz、dB、% などの単位も使えます）
 Click to type: a time (375, 375 ms, 1.25 s), a division (1/8D) or a tempo (92.5 bpm)	クリックして入力: 時間（375、375 ms、1.25 s）、音符（1/8D）、テンポ（92.5 bpm）
 Tap two or more times. Free time: sets the delay time. Synced: sets the tempo (or the time, when your DAW owns the tempo).	2回以上タップ。フリー時: ディレイタイムを設定。同期時: テンポを設定（DAWがテンポを管理しているときは時間）。
-Hold for a performance swell: repeats run away into oscillation, freeze (Reverse, Glitch, Ping-Pong) or bloom into a wash (Crystal, Shimmer, Echo + Verb, Warp). Release to let go.	押している間、演奏用のうねり: リピートが発振する、フリーズする（Reverse、Glitch、Ping-Pong）、または音の洪水に広がる（Crystal、Shimmer、Echo + Verb、Warp）。離すと戻ります。
+Hold for a performance swell: repeats run away into oscillation, freeze (Reverse, Glitch, Ping-Pong) or bloom into a wash (Crystal, Shimmer, Echo + Verb, Warp). Release to let go.	押している間だけ盛り上げる演奏ワザ: リピートが発振する、フリーズする（Reverse、Glitch、Ping-Pong）、または音の洪水のように広がります（Crystal、Shimmer、Echo + Verb、Warp）。離すと元に戻ります。
 Tap four times in time to set the tempo for synced delays, tremolos, glitches and arps	リズムに合わせて4回タップすると、同期するディレイ、トレモロ、グリッチ、アルペジオのテンポを設定
 Song tempo for tempo-synced effects. Click the number to type an exact tempo, e.g. 92.5	テンポ同期エフェクト用の曲のテンポ。数字をクリックすると正確なテンポを入力できます（例: 92.5）
 Metronome volume	メトロノームの音量
@@ -255,14 +255,14 @@ Lush 1-4 voice stereo chorus.	豊かな1〜4ボイスのステレオコーラス
 Jet flanger with +/- feedback and tempo-synced sweeps.	+/- フィードバックとテンポ同期スイープのジェットフランジャー。
 2 to 12 stage phaser with feedback.	フィードバック付き、2〜12段のフェイザー。
 Sine-to-square tremolo, auto-pan and harmonic (brownface) mode, tempo-syncable.	サインから矩形までのトレモロ、オートパン、ハーモニック（ブラウンフェイス）モード。テンポ同期可能。
-Lamp-driven staggered phaser - the Machine Gun sound.	ランプで駆動するずらしたフェイザー。「Machine Gun」のサウンド。
+Lamp-driven staggered phaser - the Machine Gun sound.	電球で駆動する、段ごとに特性をずらしたフェイザー。「Machine Gun」のサウンド。
 Horn + drum rotary cabinet with realistic spin-up / spin-down.	ホーンとドラムのロータリーキャビネット。リアルな回転の加速 / 減速。
 Ring mod with carrier LFO - bells, robots, chaos.	キャリアLFO付きリングモジュレーター。ベル、ロボット、カオス。
 Analog-style -1/-2 octave tracker plus octave-up fuzz.	アナログ風の -1 / -2 オクターブとオクターブアップ・ファズ。
 Two-voice harmonizer / whammy. Feedback = endless spiral.	2ボイスのハーモナイザー / ワーミー。Feedbackで終わりのない螺旋に。
 15 pedal-style echo types up to 10 s. Tap tempo, hold Twist to run away.	ペダル風エコー15タイプ、最大10秒。タップテンポ、Twistを押し続けると発振。
 8-line modulated FDN - room to infinite hall, with octave shimmer.	8ラインのモジュレーションFDN。ルームから無限のホールまで、オクターブシマー付き。
-Dispersive spring tank - surf drip and boing.	分散するスプリングタンク。サーフの水滴音と「ボイン」。
+Dispersive spring tank - surf drip and boing.	分散特性を持つスプリングタンク。サーフ・サウンドの滴るような響きと「ボヨーン」。
 Bit depth and sample-rate reduction with clock jitter.	クロックジッター付きのビット深度とサンプルレートの削減。
 Tempo-locked random stutter, reverse and tape-stop machine.	テンポに同期するランダムなスタッター、リバース、テープストップ。
 Scatters pitched / reversed grains of your playing into a cloud.	演奏をピッチ変化 / 逆再生した粒にして雲のように散らします。
@@ -308,7 +308,6 @@ Output is muted while the tuner is on.	チューナー使用中は出力がミ�
 English	English
 Same as my computer	コンピューターの設定に合わせる
 OK	OK
-Rename snapshot	スナップショットの名前を変更
 A preset called	同じ名前のプリセット
 already exists. Replace it?	がすでにあります。置き換えますか？
 This can't be undone.	元に戻せません。
@@ -338,3 +337,9 @@ MIDI learn again	もう一度MIDIラーン
 Mix	Mix
 Level	Level
 Live view: big tiles to switch effects, snapshots and presets on stage, with two knobs per effect	ライブビュー: ステージ向けの大きなタイルでエフェクト、スナップショット、プリセットを切り替え、エフェクトごとに2つのノブで調整
+MIDI learn again (now: %1)	もう一度MIDIラーン（現在: %1）
+Import # new download from %1	%1 から新しいダウンロードを # 個読み込む
+Import # new downloads from %1	%1 から新しいダウンロードを # 個読み込む
+No new captures in %1 yet	%1 にはまだ新しいキャプチャがありません
+Install it now from %1 (in your %2)	%2 にある %1 から今すぐインストール
+Cancel MIDI learn (%1)	MIDIラーンを中止（%1）

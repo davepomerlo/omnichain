@@ -9,5 +9,11 @@ enum Language { English = 0, Japanese = 1 };
 Language current();
 void set (Language l);            // also picks a font that has the language's characters
 juce::String tr (const juce::String& english);
+// tr() for text with names in it: "%1", "%2"... in the English (and in the translation) are replaced by args, in order
+juce::String trf (const juce::String& english, const juce::StringArray& args);
+// The typeface for a font in the current language, or nullptr for JUCE's usual choice. Any LookAndFeel set as the
+// default must ask this first in getTypefaceForFont (macOS picks Hiragino's weights by name; see I18n.cpp).
+juce::Typeface::Ptr typefaceFor (const juce::Font&);
+juce::String japaneseFont();      // the font used for Japanese on this computer ("" if none is installed)
 Language fromSetting (const juce::String& s);
 }

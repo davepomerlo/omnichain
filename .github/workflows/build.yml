@@ -128,7 +128,8 @@ jobs:
         shell: bash
         run: |
           curl -fL -o asiosdk.zip https://download.steinberg.net/sdk_downloads/ASIO-SDK_2.3.4_2025-10-15.zip
-          unzip -q asiosdk.zip -d asio_tmp
+          # the Windows runner image no longer ships unzip; 7-Zip is there
+          if command -v unzip >/dev/null; then unzip -q asiosdk.zip -d asio_tmp; else 7z x -y -oasio_tmp asiosdk.zip >/dev/null; fi
           H=$(find asio_tmp -name iasiodrv.h | head -1)
           test -n "$H"
           mv "$(dirname "$(dirname "$H")")" ThirdParty/asiosdk
@@ -140,7 +141,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y ninja-build libasound2-dev libjack-jackd2-dev libfreetype6-dev libfontconfig1-dev \
             libx11-dev libxcomposite-dev libxcursor-dev libxext-dev libxinerama-dev libxrandr-dev libxrender-dev \
-            libglu1-mesa-dev mesa-common-dev
+            libglu1-mesa-dev mesa-common-dev fonts-ipafont-gothic
 
       - name: Configure
         shell: bash
@@ -155,7 +156,14 @@ jobs:
 
       - name: Build
         shell: bash
-        run: cmake --build build --config Release --parallel 4 --target ${{ matrix.targets }} OmniChainPluginTest
+        run: cmake --build build --config Release --parallel 4 --target ${{ matrix.targets }} OmniChainPluginTest OmniChainFontTest
+
+      - name: Font test (Latin and Japanese text draw with the right letters, both languages)
+        shell: bash
+        timeout-minutes: 5
+        run: |
+          EXE=$(find build/OmniChainFontTest_artefacts -type f \( -name OmniChainFontTest -o -name OmniChainFontTest.exe \) | head -1)
+          "$EXE"
 
       - name: Real plugin test (load the built VST3 like a DAW, play a NAM capture and a cab IR, stress it)
         shell: bash
@@ -177,7 +185,7 @@ jobs:
             Linux)   Z=pluginval_Linux.zip;   PV=./pluginval; RUN="xvfb-run -a -s \"-screen 0 1920x1080x24\"" ;;
           esac
           curl -fsSL -o pv.zip "https://github.com/Tracktion/pluginval/releases/download/v1.0.4/$Z"
-          unzip -oq pv.zip
+          if command -v unzip >/dev/null; then unzip -oq pv.zip; else 7z x -y pv.zip >/dev/null; fi   # no unzip on the Windows image
           for seed in 193 695; do
             eval $RUN "$PV" --strictness-level 10 --validate-in-process --random-seed $seed --timeout-ms 1200000 build/OmniChain_artefacts/Release/VST3/OmniChain.vst3
           done
