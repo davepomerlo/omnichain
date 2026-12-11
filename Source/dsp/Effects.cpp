@@ -2046,6 +2046,7 @@ struct StringsFx final : Effect
 struct SpiralFx final : Effect
 {
     DelayLine dl[2]; GrainShifter sh[2]; OnePole tone[2], hp[2]; Smooth time;
+    SpiralFx() { tails = true; }        // wet-only: can ring out after bypass
     void prepare (double s, int b) override
     {
         Effect::prepare (s, b);
@@ -2086,6 +2087,7 @@ struct SpiralFx final : Effect
 struct GhostVerbFx final : Effect
 {
     ReverbFx verb; EnvFollower env; float wetG = 0; std::vector<float> gains;
+    GhostVerbFx() { tails = true; }     // wet-only: can ring out after bypass
     void prepare (double s, int b) override { Effect::prepare (s, b); verb.prepare (s, b); gains.assign ((size_t) b + 1, 0.0f); reset(); }
     void reset() override { verb.reset(); env.reset(); wetG = 0; }
     void process (float* L, float* R, int n, const float* v, const Context& ctx) override
@@ -3858,5 +3860,16 @@ std::unique_ptr<Effect> createEffect (int type)
     }
     e->type = type;
     return e;
+}
+
+bool typeHasTails (int type)
+{
+    static const std::vector<bool> table = []
+    {
+        std::vector<bool> t ((size_t) NumEffectTypes, false);
+        for (int i = 0; i < NumEffectTypes; ++i) if (typeUsesResource (i) == false) t[(size_t) i] = createEffect (i)->tails;
+        return t;
+    }();
+    return type >= 0 && type < NumEffectTypes && table[(size_t) type];
 }
 } // namespace oc

@@ -199,6 +199,7 @@ private:
     void setSlotPathB (int slot, const juce::String& path);
     void migrateOldState (int fromVersion);
     void syncParametersFromState();
+    void defaultMissingParams (const juce::ValueTree& t);
     juce::ValueTree snapshotsTree();
     void recallSnapshot (int i);
     void switchSnapshot (int i);

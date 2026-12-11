@@ -75,6 +75,7 @@ void Engine::prepare (double sampleRate, int maxBlockSize)
         s.wasIdle = true; s.snap = true;
         s.mix.setTime (20.0f, sr); s.mix.reset (refs[i].mix ? refs[i].mix->load() * 0.01f : 1.0f);
         s.lvl.setTime (20.0f, sr); s.lvl.reset (refs[i].level ? dbToGain (refs[i].level->load()) : 1.0f);
+        s.kd.setTime (10.0f, sr);  s.kd.reset (refs[i].killDry && refs[i].killDry->load() > 0.5f ? 1.0f : 0.0f);
         const auto& info = getInfo (t);
         for (int k = 0; k < kParamsPerSlot; ++k)
             s.frozen[k] = info.params[k].name ? paramToReal (info.params[k], refs[i].p[k] ? refs[i].p[k]->load() : 0.0f) : 0.0f;
@@ -149,7 +150,7 @@ void Engine::swapRuntime (Slot& a, Slot& b)
     const int ta = a.activeType.load(); a.activeType.store (b.activeType.load()); b.activeType.store (ta);
     const uint32_t va = a.activeResVer.load(); a.activeResVer.store (b.activeResVer.load()); b.activeResVer.store (va);
     std::swap (a.fade, b.fade); std::swap (a.byp, b.byp);
-    std::swap (a.mix, b.mix); std::swap (a.lvl, b.lvl);
+    std::swap (a.mix, b.mix); std::swap (a.lvl, b.lvl); std::swap (a.kd, b.kd);
     for (int k = 0; k < kParamsPerSlot; ++k) std::swap (a.frozen[k], b.frozen[k]);
     std::swap (a.wasIdle, b.wasIdle); std::swap (a.snap, b.snap);
     std::swap (a.tailLive, b.tailLive); std::swap (a.tailQuiet, b.tailQuiet);
@@ -293,17 +294,21 @@ void Engine::processSlot (int si, float* L, float* R, int n, const Context& ctx)
     const float bypTgt = bypassed ? 1.0f : 0.0f;
     s.mix.tgt = rf.mix ? clampf (rf.mix->load (std::memory_order_relaxed) * 0.01f, 0.0f, 1.0f) : 1.0f;
     s.lvl.tgt = rf.level ? dbToGain (rf.level->load (std::memory_order_relaxed)) : 1.0f;
+    s.kd.tgt = rf.killDry && rf.killDry->load (std::memory_order_relaxed) > 0.5f ? 1.0f : 0.0f;
 
     if (const int c = s.cmd.exchange (0, std::memory_order_acq_rel)) fx->command (c);
     for (int k = 0; k < 4; ++k) s.status[k].store (fx->status[k], std::memory_order_relaxed);
-    if (fx->type == FxNone) { s.fade = fadeTgt; s.byp = bypTgt; s.meter.store (0.0f, std::memory_order_relaxed); return; }
+    if (fx->type == FxNone) { s.fade = fadeTgt; s.byp = bypTgt; s.kd.reset (s.kd.tgt); s.meter.store (0.0f, std::memory_order_relaxed); return; }
 
-    // trails: a wet-only effect keeps running on silence after bypass until its tail has died away
-    const bool trailFx = fx->tails && trails.load (std::memory_order_relaxed);
+    // trails: a wet-only effect keeps running on silence after bypass until its tail has died away.
+    // Each slot follows the global setting or chooses trails / hard cut for itself.
+    const int tailMode = rf.tailMode ? (int) std::lround (rf.tailMode->load (std::memory_order_relaxed)) : TailGlobal;
+    const bool wantTrails = tailMode == TailTrails || (tailMode != TailCut && trails.load (std::memory_order_relaxed));
+    const bool trailFx = fx->tails && wantTrails;
     if (! bypassed) { s.tailLive = true; s.tailQuiet = 0; }
     else if (! trailFx) s.tailLive = false;
     const bool idle = (s.fade <= 0.0f && fadeTgt <= 0.0f) || (s.byp >= 1.0f && bypassed && ! s.tailLive);
-    if (idle) { s.wasIdle = true; s.meter.store (0.0f, std::memory_order_relaxed); if (! match) s.fade = 0.0f; return; }
+    if (idle) { s.wasIdle = true; s.kd.reset (s.kd.tgt); s.meter.store (0.0f, std::memory_order_relaxed); if (! match) s.fade = 0.0f; return; }
     if (s.wasIdle) { fx->reset(); s.wasIdle = false; s.snap = true; }
 
     const auto& info = getInfo (fx->type);
@@ -365,10 +370,12 @@ void Engine::processSlot (int si, float* L, float* R, int n, const Context& ctx)
         {
             s.fade = s.fade < fadeTgt ? std::min (fadeTgt, s.fade + fadeStep) : std::max (fadeTgt, s.fade - fadeStep);
             s.byp  = s.byp  < bypTgt  ? std::min (bypTgt,  s.byp  + bypStep)  : std::max (bypTgt,  s.byp  - bypStep);
-            const float mx = s.mix.next() * s.fade, a = 1.0f - s.byp;
-            const float lv = s.lvl.next();
-            L[i] = L[i] * (1.0f - mx * a) + mx * lv * wl[i];
-            R[i] = R[i] * (1.0f - mx * a) + mx * lv * wr[i];
+            const float mv = s.mix.next(), mx = mv * s.fade, a = 1.0f - s.byp;
+            const float lv = s.lvl.next(), kd = s.kd.next();
+            // kill dry: while the effect is on, none of the dry passes (Mix is then the effect level); bypassed, the dry comes back
+            const float dry = 1.0f - a * s.fade * (mv + kd * (1.0f - mv));
+            L[i] = L[i] * dry + mx * lv * wl[i];
+            R[i] = R[i] * dry + mx * lv * wr[i];
             pkW = std::max (pkW, std::max (std::fabs (wl[i]), std::fabs (wr[i])));
         }
         if (bypassed && s.byp >= 1.0f)
@@ -382,10 +389,11 @@ void Engine::processSlot (int si, float* L, float* R, int n, const Context& ctx)
         {
             s.fade = s.fade < fadeTgt ? std::min (fadeTgt, s.fade + fadeStep) : std::max (fadeTgt, s.fade - fadeStep);
             s.byp  = s.byp  < bypTgt  ? std::min (bypTgt,  s.byp  + bypStep)  : std::max (bypTgt,  s.byp  - bypStep);
-            const float m = s.mix.next() * s.fade * (1.0f - s.byp);
-            const float lv = s.lvl.next();
-            L[i] += m * (wl[i] * lv - L[i]);
-            R[i] += m * (wr[i] * lv - R[i]);
+            const float mv = s.mix.next(), on = s.fade * (1.0f - s.byp), m = mv * on;
+            const float lv = s.lvl.next(), kd = s.kd.next();
+            const float dry = 1.0f - on * (mv + kd * (1.0f - mv));
+            L[i] = L[i] * dry + m * lv * wl[i];
+            R[i] = R[i] * dry + m * lv * wr[i];
         }
     s.meter.store (fx->meter, std::memory_order_relaxed);
     for (int k = 0; k < 4; ++k) s.status[k].store (fx->status[k], std::memory_order_relaxed);

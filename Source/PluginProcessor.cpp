@@ -7,8 +7,8 @@ static juce::PropertiesFile& globalSettings();
 
 using namespace juce;
 
-static const char* const kSlotParamIds[] = { "type", "byp", "mix", "lvl", "p1", "p2", "p3", "p4", "p5", "p6", "p7", "p8" };
-constexpr int kNumSlotParamIds = 12;
+static const char* const kSlotParamIds[] = { "type", "byp", "mix", "lvl", "p1", "p2", "p3", "p4", "p5", "p6", "p7", "p8", "kd", "tail" };
+constexpr int kNumSlotParamIds = 14;
 constexpr int kStateFormat = 3;   // 1 = v1.x (6 knobs per slot), 2 = v2.0 (8 knobs, longer Distortion mode list), 3 = v2.2 (10 s Delay, 15 types)
 
 OmniChainProcessor::OmniChainProcessor()
@@ -23,6 +23,8 @@ OmniChainProcessor::OmniChainProcessor()
         r.bypass = apvts.getRawParameterValue (pid (s, "byp"));
         r.mix    = apvts.getRawParameterValue (pid (s, "mix"));
         r.level  = apvts.getRawParameterValue (pid (s, "lvl"));
+        r.killDry  = apvts.getRawParameterValue (pid (s, "kd"));
+        r.tailMode = apvts.getRawParameterValue (pid (s, "tail"));
         for (int k = 0; k < oc::kParamsPerSlot; ++k) r.p[k] = apvts.getRawParameterValue (pid (s, "p" + String (k + 1)));
         engine.setSlotParams (s, r);
     }
@@ -85,6 +87,17 @@ AudioProcessorValueTreeState::ParameterLayout OmniChainProcessor::createLayout()
                                                                   NormalisableRange<float> (0.0f, 1.0f), 0.5f,
                                                                   AudioParameterFloatAttributes().withStringFromValueFunction (fmt).withValueFromStringFunction (parse)));
         }
+        layout.add (std::move (grp));
+    }
+    // v2.8: per-slot kill dry and bypass behaviour. Added after every older parameter so hosts that number
+    // parameters by position keep their automation.
+    for (int s = 0; s < oc::kNumSlots; ++s)
+    {
+        const String n = "Slot " + String (s + 1);
+        auto grp = std::make_unique<AudioProcessorParameterGroup> ("slot" + String (s + 1) + "opt", n + " Options", "|");
+        grp->addChild (std::make_unique<AudioParameterBool> (ParameterID { pid (s, "kd"), 1 }, n + " Kill Dry", false));
+        grp->addChild (std::make_unique<AudioParameterChoice> (ParameterID { pid (s, "tail"), 1 }, n + " Bypass Tails",
+                                                               StringArray { "Global", "Trails", "Cut" }, 0));
         layout.add (std::move (grp));
     }
     return layout;
@@ -254,8 +267,10 @@ void OmniChainProcessor::setStateInformation (const void* data, int sizeInBytes)
     if (auto xml = getXmlFromBinary (data, sizeInBytes))
         if (xml->hasTagName (apvts.state.getType()))
         {
-            apvts.replaceState (ValueTree::fromXml (*xml));
+            const auto loaded = ValueTree::fromXml (*xml);
+            apvts.replaceState (loaded);
             syncParametersFromState();
+            defaultMissingParams (loaded);
             currentPresetName = apvts.state.getProperty ("presetName", "Custom").toString();
             hostlessBpm = (float) (double) apvts.state.getProperty ("bpm", 120.0);
             metronomeVol = (float) (double) apvts.state.getProperty ("metronomeVol", 0.5);
@@ -281,6 +296,17 @@ void OmniChainProcessor::setStateInformation (const void* data, int sizeInBytes)
             markClean();
             if (MessageManager::existsAndIsCurrentThread()) engine.service();
         }
+}
+
+// Projects, presets and A/B / undo snapshots from before a parameter existed: give it its default
+// (otherwise it would keep whatever the previous sound had, e.g. kill dry left on).
+void OmniChainProcessor::defaultMissingParams (const ValueTree& t)
+{
+    StringArray ids;
+    for (int i = 0; i < t.getNumChildren(); ++i) if (t.getChild (i).hasProperty ("id")) ids.add (t.getChild (i).getProperty ("id").toString());
+    for (auto* p : getParameters())
+        if (auto* rp = dynamic_cast<RangedAudioParameter*> (p))
+            if (rp->paramID != "snap" && ! ids.contains (rp->paramID)) setParamValue (rp, rp->getDefaultValue());
 }
 
 // replaceState() skips parameters whose stored value matches its cache. A switch the host had set to an
@@ -638,6 +664,7 @@ void OmniChainProcessor::applySound (const ValueTree& t)
         const auto c = t.getChild (i);
         if (auto* p = apvts.getParameter (c.getProperty ("id").toString())) setParamValue (p, p->convertTo0to1 ((float) c.getProperty ("value")));
     }
+    defaultMissingParams (t);
     for (int s = 0; s < oc::kNumSlots; ++s)
     {
         const String a = t.getProperty ("res" + String (s + 1)).toString(), b = t.getProperty ("res" + String (s + 1) + "b").toString();
@@ -739,6 +766,8 @@ void OmniChainProcessor::setSlotType (int slot, int type, bool applyDefaults)
     {
         resetSlotParams (slot);
         setParamValue (param (slot, "byp"), 0.0f);
+        setParamValue (param (slot, "kd"), 0.0f);
+        setParamValue (param (slot, "tail"), 0.0f);
     }
 }
 
@@ -863,6 +892,7 @@ bool OmniChainProcessor::loadPresetFile (const File& f)
         if (auto* p = apvts.getParameter (c.getProperty ("id").toString()))
             setParamValue (p, p->convertTo0to1 ((float) c.getProperty ("value")));
     }
+    defaultMissingParams (tree);
     for (int s = 0; s < oc::kNumSlots; ++s)
     {
         setSlotPath (s, tree.getProperty ("res" + String (s + 1)).toString());

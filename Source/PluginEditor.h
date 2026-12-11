@@ -158,6 +158,7 @@ public:
 private:
     void rebuildForType (int type);
     void updateValueLabels();
+    void updateMixLabel();
     void showMenu();
     juce::Rectangle<int> headerArea() const { return getLocalBounds().removeFromTop (34); }
 
@@ -181,6 +182,8 @@ private:
     juce::String shownFileText;
     int shownInbox = -1;
     int shownLane = -2;     // -1 main chain, 0 path A, 1 path B
+    bool shownKd = false;   // kill dry, as last shown on the Mix label
+    int shownTail = -1;     // bypass tails mode, as last shown
 
     using SA = juce::AudioProcessorValueTreeState::SliderAttachment;
     using BA = juce::AudioProcessorValueTreeState::ButtonAttachment;
