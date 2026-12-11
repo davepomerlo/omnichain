@@ -6,7 +6,7 @@ if(APPLE AND NOT CMAKE_OSX_ARCHITECTURES)
     set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "" FORCE)
 endif()
 
-project(OmniChain VERSION 2.7.1 LANGUAGES C CXX)
+project(OmniChain VERSION 2.8.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -16,7 +16,7 @@ set(JUCE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/JUCE" CACHE PATH "Path to JUCE")
 add_subdirectory(${JUCE_PATH} JUCE)
 
 # Neural Amp Modeler core (MIT) and Eigen (MPL2)
-#   git clone --depth 1 --branch v0.6.0 https://github.com/sdatkinson/NeuralAmpModelerCore.git ThirdParty/NeuralAmpModelerCore
+#   git clone --depth 1 --branch v0.6.2 https://github.com/sdatkinson/NeuralAmpModelerCore.git ThirdParty/NeuralAmpModelerCore
 #   git clone --depth 1 --branch 3.4.1  https://gitlab.com/libeigen/eigen.git ThirdParty/eigen
 set(NAM_PATH   "${CMAKE_CURRENT_SOURCE_DIR}/ThirdParty/NeuralAmpModelerCore" CACHE PATH "Path to NeuralAmpModelerCore")
 set(EIGEN_PATH "${CMAKE_CURRENT_SOURCE_DIR}/ThirdParty/eigen" CACHE PATH "Path to Eigen")
@@ -25,7 +25,8 @@ file(GLOB_RECURSE NAM_SOURCES CONFIGURE_DEPENDS "${NAM_PATH}/NAM/*.cpp")
 # plugin code as a static library); NamEffect.cpp registers them explicitly too, see ensureArchitectures()
 add_library(nam_core OBJECT ${NAM_SOURCES})
 target_include_directories(nam_core PUBLIC "${NAM_PATH}" "${EIGEN_PATH}" "${NAM_PATH}/Dependencies/nlohmann")
-target_compile_definitions(nam_core PUBLIC NAM_SAMPLE_FLOAT)
+# NAM_ENABLE_A2_FAST: NAM core's hand-optimised path for A2 captures (A2 Full / Lite), on by default in its own CMake
+target_compile_definitions(nam_core PUBLIC NAM_SAMPLE_FLOAT NAM_ENABLE_A2_FAST)
 set_target_properties(nam_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
 if(MSVC)
     target_compile_options(nam_core PUBLIC /bigobj)

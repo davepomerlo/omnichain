@@ -53,6 +53,13 @@ bool saneConfig (const nlohmann::json& j, int depth = 0)
                      || k == "condition_size" || k == "input_size" || k == "bottleneck") && (x < 0 || x > 1024)) return false;
                 if (k == "sample_rate" && (x < 8000 || x > 384000)) return false;
             }
+            else if ((k == "kernel_sizes" || k == "dilations") && v.is_array())                 // per-layer lists (NAM A2)
+            {
+                if (v.size() > 1024u) return false;
+                for (const auto& x : v)
+                    if (! x.is_number() || ! std::isfinite (x.get<double>()) || x.get<double>() < 0
+                        || x.get<double>() > (k == "dilations" ? 65536.0 : 1024.0)) return false;
+            }
             else if (k == "weights" && v.is_array() && v.size() > 20000000u) return false;
             else if (! saneConfig (v, depth + 1)) return false;
         }
@@ -63,14 +70,24 @@ bool saneConfig (const nlohmann::json& j, int depth = 0)
 
 // NAM core reads weights before it checks their number (and doesn't check at all for LSTM in release builds),
 // so a capture with too few weights would read past the end and crash the host. Check first:
-// exact count for LSTM, and for WaveNet the convolution weights it can't do without.
-bool enoughWeights (const nlohmann::json& j)
+// exact count for LSTM, and for WaveNet the convolution weights it can't do without. A2 captures are a
+// SlimmableContainer holding one WaveNet per size, each with its own weights, so every submodel is checked too.
+bool enoughWeights (const nlohmann::json& j, int depth = 0)
 {
     try
     {
+        if (depth > 8) return false;
+        const auto arch = j.value ("architecture", std::string());
+        if (arch == "SlimmableContainer")
+        {
+            const auto& subs = j.at ("config").at ("submodels");
+            if (! subs.is_array() || subs.empty()) return false;
+            for (const auto& sm : subs)
+                if (! sm.is_object() || ! sm.contains ("model") || ! enoughWeights (sm.at ("model"), depth + 1)) return false;
+            return true;
+        }
         if (! j.contains ("weights") || ! j.at ("weights").is_array()) return true;    // other layouts: NAM checks
         const double n = (double) j.at ("weights").size();
-        const auto arch = j.value ("architecture", std::string());
         const auto& c = j.at ("config");
         if (arch == "LSTM")
         {
@@ -85,9 +102,20 @@ bool enoughWeights (const nlohmann::json& j)
             double least = 1;                                                            // head scale
             for (const auto& la : c.at ("layers"))
             {
-                const double C = la.value ("channels", 0), K = la.value ("kernel_size", 0);
-                const double D = la.contains ("dilations") && la.at ("dilations").is_array() ? (double) la.at ("dilations").size() : 1;
-                least += D * C * C * K;
+                const double C = la.value ("channels", 0);
+                const double B = la.contains ("bottleneck") && la.at ("bottleneck").is_number() ? la.at ("bottleneck").get<double>() : C;
+                double G = la.contains ("groups_input") && la.at ("groups_input").is_number() ? la.at ("groups_input").get<double>() : 1;
+                if (G < 1) G = 1;
+                if (la.contains ("kernel_sizes") && la.at ("kernel_sizes").is_array())  // A2: one kernel size per layer
+                {
+                    for (const auto& k : la.at ("kernel_sizes")) least += C * B * k.get<double>() / G;
+                }
+                else
+                {
+                    const double K = la.value ("kernel_size", 0);
+                    const double D = la.contains ("dilations") && la.at ("dilations").is_array() ? (double) la.at ("dilations").size() : 1;
+                    least += D * C * B * K / G;
+                }
             }
             return n >= least;
         }
@@ -118,6 +146,13 @@ std::string sizeClass (const nlohmann::json& j, bool slimmable, double slim)
         const auto arch = j.value ("architecture", std::string());
         if (arch == "WaveNet")
         {
+            const auto& la0 = j.at ("config").at ("layers").at (0);
+            if (la0.contains ("kernel_sizes") && la0.at ("kernel_sizes").is_array() && la0.at ("kernel_sizes").size() == 23)
+            {
+                const int ch = la0.value ("channels", 0);                             // a single-size A2 file
+                if (ch == 8) return "A2 Full";
+                if (ch == 3) return "A2 Lite";
+            }
             const int ch = j.at ("config").at ("layers").at (0).value ("channels", 0);
             return ch >= 20 ? "large" : ch >= 16 ? "standard" : ch >= 12 ? "lite" : ch >= 8 ? "feather" : ch >= 1 ? "nano" : "WaveNet";
         }

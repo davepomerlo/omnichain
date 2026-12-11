@@ -80,8 +80,17 @@ cp -r OmniChain.vst3 ~/.vst3/ && cp -r OmniChain.lv2 ~/.lv2/ && cp OmniChain.cla
 The standalone app (`OmniChain.exe` / `OmniChain.app` / `OmniChain`) lets you plug your guitar interface in and play with no DAW needed.
 Set the audio device under *Options → Audio/MIDI settings*.
 
-## Coming in the next release: heavier drives and boosts
+## New in 2.8: NAM A2 captures, heavier drives and boosts, kill dry
 
+* **NAM A2 captures load and run faster.** A2 (Architecture 2) is the newest NAM standard; TONE3000 marks these
+  captures "This capture uses Architecture 2 (A2)". OmniChain now uses NAM core 0.6.2 with its dedicated A2 engine,
+  which runs A2 captures at about half the CPU of 2.7 (A2 Lite about 2% of one core, A2 Full about 7%) and resets
+  without allocating memory, so loading or bypassing one can't cause a click in a busy DAW.
+  * Both kinds of A2 file work: the usual one that holds a Full and a Lite model together (OmniChain runs the Lite one
+    unless you untick **More → NAM: run A2 captures at their Lite size**), and a file that holds just one size.
+    The slot now names a single-size file **A2 Full** or **A2 Lite** instead of calling it feather or nano.
+  * Damaged A2 files are checked before they load, every size inside them, and are refused with a message instead of
+    risking a crash. Your A1 captures (standard, lite, feather, nano, LSTM) load and sound exactly as before.
 * **Heavy Distortion** (Drive & Amp). A high-gain pedal built from three cascaded gain stages with filtering between
   them, 8x oversampled at High quality (16x at Ultra). Knobs: **Gain, Bass, Mid, Mid Freq** (200 Hz to 3 kHz),
   **Treble, Tight** (how much low end goes into the clipping), **Mode** and a built-in **Gate** that listens to your
@@ -102,6 +111,9 @@ Set the audio device under *Options → Audio/MIDI settings*.
 * 10 new factory presets: *Heavy: Modern Rhythm, Thrash Riffs, Sludge Doom, Razor Lead, Singing Lead* and
   *Boost: Tight Metal Push, Clean Boost Lead, Stacked Blues, Treble Boost Rock, Bass Grit*.
 * Your existing presets and projects load exactly as before: the Overdrive and Distortion / Fuzz are unchanged.
+* **Kill dry** and **When switched off** per slot (right-click a slot's header), see [Using it](#using-it).
+  Spiral and Ghost Verb now ring out after bypass, like the other delays and reverbs.
+* Japanese text on a Mac no longer shows garbled characters, and uses the right Hiragino weights.
 
 ## New in 2.7.1
 
@@ -421,7 +433,7 @@ To build it yourself with Visual Studio (2022 or newer, with the "Desktop develo
 
 ```
 git clone --depth 1 --branch 7.0.12 https://github.com/juce-framework/JUCE.git JUCE
-git clone --depth 1 --branch v0.6.0 https://github.com/sdatkinson/NeuralAmpModelerCore.git ThirdParty/NeuralAmpModelerCore
+git clone --depth 1 --branch v0.6.2 https://github.com/sdatkinson/NeuralAmpModelerCore.git ThirdParty/NeuralAmpModelerCore
 git clone --depth 1 --branch 3.4.1 https://gitlab.com/libeigen/eigen.git ThirdParty/eigen
 git clone --recursive https://github.com/free-audio/clap-juce-extensions.git ThirdParty/clap-juce-extensions   # optional: CLAP
 cmake -S . -B build -A x64

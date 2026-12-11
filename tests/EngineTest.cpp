@@ -2,6 +2,9 @@
 #include "../Source/dsp/Engine.h"
 #include "../Source/dsp/Convolver.h"
 #include "../Source/dsp/NamEffect.h"
+#include "json.hpp"
+#include <filesystem>
+#include <fstream>
 #include <chrono>
 #include <cstdio>
 #include <xmmintrin.h>
@@ -230,6 +233,80 @@ int main (int argc, char** argv)
         std::printf ("IR/NAM chain: peak %.2f, %.1f ns/sample (%.2f%% of one core @48k), %zu NAM models\n",
                      peak, ns / (blocks * bs), ns / (blocks * bs) * 48000.0 / 1e9 * 100.0, nams.size());
         if (peak < 0.01f || peak > 16.0f) { std::printf ("IR/NAM chain level out of range\n"); ++failures; }
+    }
+
+    // ---------- 4b. NAM A2 (Architecture 2): Full + Lite in one file, single-size files, damaged files ----------
+    {
+        std::string a2;
+        for (int a = 1; a < argc; ++a) { const std::string s = argv[a]; if (s.size() >= 6 && s.substr (s.size() - 6) == "A2.nam") a2 = s; }
+        if (a2.empty()) std::printf ("A2: no A2.nam given, skipped\n");
+        else
+        {
+            const auto tmp = std::filesystem::temp_directory_path() / "omnichain_a2_test";
+            std::filesystem::create_directories (tmp);
+            auto write = [&] (const nlohmann::json& j, const char* name) { const auto p = tmp / name; std::ofstream (p) << j.dump(); return p.string(); };
+            // play a loaded capture through a NAM slot and return its peak (-1 = NaN / inf)
+            auto play = [&] (std::shared_ptr<const Resource> r)
+            {
+                Params P; Engine eng; Rng rng (99);
+                for (int s = 0; s < kNumSlots; ++s)
+                {
+                    P.type[s] = s == 0 ? float (FxNam) : 0.0f; P.byp[s] = 0; P.mix[s] = 100; P.lvl[s] = 0;
+                    for (int k = 0; k < kParamsPerSlot; ++k) { const auto& pi = getInfo ((int) P.type[s].load()).params[k]; P.p[s][k] = pi.name ? paramToNorm (pi, pi.def) : 0; }
+                    SlotParamRefs ref; ref.type = &P.type[s]; ref.bypass = &P.byp[s]; ref.mix = &P.mix[s]; ref.level = &P.lvl[s];
+                    for (int k = 0; k < kParamsPerSlot; ++k) ref.p[k] = &P.p[s][k];
+                    eng.setSlotParams (s, ref);
+                }
+                eng.setGlobalParams (&P.in, &P.out, &P.gmix);
+                eng.setSlotResource (0, r);
+                eng.prepare (sr, bs); eng.service();
+                std::vector<float> L (bs), R (bs); int64_t t = 0; Context ctx; ctx.sampleRate = sr; float pk = 0;
+                for (int b = 0; b < int (sr * 2 / bs); ++b)
+                {
+                    if (b % 4 == 0) eng.service();
+                    signal (L.data(), R.data(), bs, t, rng, sr);
+                    eng.process (L.data(), R.data(), bs, ctx);
+                    for (int i = 0; i < bs; ++i) { if (! std::isfinite (L[i])) return -1.0f; pk = std::max (pk, std::fabs (L[i])); }
+                }
+                return pk;
+            };
+            auto expect = [&] (const std::string& path, bool light, const char* detail, const char* what)
+            {
+                auto res = loadNamFile (path, light);
+                const bool ok = res.resource && res.resource->detail.rfind (detail, 0) == 0;
+                const float pk = res.resource ? play (res.resource) : 0.0f;
+                std::printf ("A2 %-34s %s  detail \"%s\"  %.1f%% CPU  peak %.2f\n", what, ok && pk > 0.01f && pk < 16.0f ? "ok  " : "FAIL",
+                             res.resource ? res.resource->detail.c_str() : res.error.c_str(), res.resource ? res.resource->cpuPct : 0.0f, pk);
+                if (! ok || pk <= 0.01f || pk >= 16.0f) ++failures;
+            };
+            auto refuse = [&] (const std::string& path, const char* what)
+            {
+                auto res = loadNamFile (path, false);
+                std::printf ("A2 %-34s %s  \"%s\"\n", what, res.resource ? "FAIL (loaded)" : "ok  ", res.error.c_str());
+                if (res.resource) ++failures;
+            };
+            expect (a2, true, "A2 Lite", "two-size file, Lite (default)");
+            expect (a2, false, "A2 Full", "two-size file, Full");
+            nlohmann::json j; { std::ifstream f (a2); j = nlohmann::json::parse (f); }
+            auto& subs = j.at ("config").at ("submodels");
+            auto lite = subs.at (0).at ("model"), full = subs.at (1).at ("model");
+            if (j.contains ("metadata")) { lite["metadata"] = j["metadata"]; full["metadata"] = j["metadata"]; }
+            if (j.contains ("sample_rate")) { lite["sample_rate"] = j["sample_rate"]; full["sample_rate"] = j["sample_rate"]; }
+            expect (write (full, "full.nam"), false, "A2 Full", "single-size file, Full");
+            expect (write (lite, "lite.nam"), true, "A2 Lite", "single-size file, Lite");
+            // damaged files must be refused, never read past the end of their weights
+            auto cut = full; cut["weights"].erase (cut["weights"].begin() + 5000, cut["weights"].end());
+            refuse (write (cut, "cut_full.nam"), "single-size file, weights cut");
+            auto cutC = j; auto& w = cutC["config"]["submodels"][1]["model"]["weights"]; w.erase (w.begin() + 3000, w.end());
+            refuse (write (cutC, "cut_container.nam"), "two-size file, Full weights cut");
+            auto cutL = j; auto& wl = cutL["config"]["submodels"][0]["model"]["weights"]; wl.erase (wl.begin() + 200, wl.end());
+            refuse (write (cutL, "cut_lite.nam"), "two-size file, Lite weights cut");
+            auto bigK = full; bigK["config"]["layers"][0]["kernel_sizes"][3] = 100000;
+            refuse (write (bigK, "big_kernel.nam"), "absurd kernel size");
+            auto noSubs = j; noSubs["config"]["submodels"] = nlohmann::json::array();
+            refuse (write (noSubs, "no_subs.nam"), "container without models");
+            std::filesystem::remove_all (tmp);
+        }
     }
 
     // ---------- 5. modulators: shapes, sync, envelope, steps, random; random targets across a full chain ----------
