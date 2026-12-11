@@ -77,6 +77,8 @@ static const char* const kMicroAlgo[]  = { "Mosaic", "Glide", "Haze", "Tunnel", 
 static const char* const kVariation[]  = { "A", "B", "C", "D" };
 static const char* const kMicroTime[]  = { "1 bar", "1/2", "1/4", "1/8", "1/8T", "1/16" };
 static const char* const kOffOn[]      = { "Off", "On" };
+static const char* const kHeavyModes[] = { "Crunch", "Lead", "Modern", "Thrash", "Sludge", "Razor" };
+static const char* const kBoostModes[] = { "Clean Boost", "Mid Boost", "Treble Boost", "Fat Boost", "Warm Drive", "Mid Drive", "Crunch", "Hot Drive", "Stacked", "Bass Drive" };
 static const char* const kGrainPitch[] = { "Unison", "Oct Up", "Oct Down", "Oct Random", "Fifths", "Detune" };
 
 static const EffectInfo kInfos[NumEffectTypes] =
@@ -299,6 +301,15 @@ static const EffectInfo kInfos[NumEffectTypes] =
     { FxMicroverse, "Microverse", "MICRO", CatCreative, 0.5f, "Ten tempo-locked granular, glitch and multi-delay algorithms, four variations each (Microcosm-inspired).",
       { C ("Algorithm", kMicroAlgo, 0), C ("Variation", kVariation, 0), C ("Time", kMicroTime, 3), P ("Activity", 0, 100, 50, Lin, "%"),
         P ("Shape", 0, 100, 40, Lin, "%"), P ("Repeats", 0, 95, 35, Lin, "%"), P ("Filter", -100, 100, 0, Lin, "%"), P ("Space", 0, 100, 30, Lin, "%") } },
+
+    { FxHeavy, "Heavy Distortion", "HEAVY", CatDrive, 1.0f, "Three cascaded gain stages, 8x oversampled: six high-gain modes, sweepable mids, Tight and a built-in noise gate.",
+      { P ("Gain", 0, 100, 60, Lin, "%"), P ("Bass", -12, 12, 0, Lin, "dB"), P ("Mid", -12, 12, 0, Lin, "dB"),
+        P ("Mid Freq", 200, 3000, 700, Log, "Hz"), P ("Treble", -12, 12, 0, Lin, "dB"), P ("Tight", 0, 100, 50, Lin, "%"),
+        C ("Mode", kHeavyModes, 2), P ("Gate", 0, 100, 35, Lin, "%") } },
+    { FxBoost, "Boost / Drive", "BOOST", CatDrive, 1.0f, "Ten modes from clean, mid, treble and fat boosts to warm, mid, crunch, hot, stacked and bass-friendly drives.",
+      { P ("Drive", 0, 100, 40, Lin, "%"), P ("Bass", -12, 12, 0, Lin, "dB"), P ("Mid", -12, 12, 0, Lin, "dB"),
+        P ("Treble", -12, 12, 0, Lin, "dB"), P ("Level", -24, 6, 0, Lin, "dB"), P ("Blend", 0, 100, 0, Lin, "%"),
+        C ("Mode", kBoostModes, 5), P ("Tight", 0, 100, 50, Lin, "%") } },
 };
 
 const EffectInfo& getInfo (int type)

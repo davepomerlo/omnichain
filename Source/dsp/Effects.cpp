@@ -3550,6 +3550,236 @@ struct MicroverseFx final : Effect // granular / glitch / multi-delay algorithms
     }
 };
 
+// =====================================================================================
+// v2.8: Heavy Distortion (multi-stage high gain with gate) and Boost / Drive (ten boost and overdrive modes)
+// =====================================================================================
+// Smooth clipping curves (no corners, so the oversampled stages stay clean). All have unity slope at zero.
+inline float clipCurve (int kind, float u)
+{
+    switch (kind)
+    {
+        case 1:  { u = clampf (u * 0.6666667f, -1.0f, 1.0f); return 1.5f * u - 0.5f * u * u * u; }        // cubic knee: harder, more buzz
+        case 2:  return u > 0.0f ? fastTanh (u) : fastTanh (u * 0.8f) * 1.25f;                           // asymmetric: even harmonics
+        case 3:  return u / std::sqrt (1.0f + u * u);                                                     // wide, open knee
+        default: return fastTanh (u);                                                                     // soft
+    }
+}
+
+struct HeavyFx final : Effect
+{
+    // tight = pre-clip low cut, pre = mid push into the clipper, g* = stage gains (dB), c*/s* = coupling high-pass / stage low-pass,
+    // post = the voicing after the clipping (fizz low-pass, low resonance, mid shape), trim = output so every mode sits at one level
+    struct Mode { float tight, preF, preDb, preLP, gBase, gRange, bias, c1, s1, g2, c2, s2, g3, s3; int k1, k2, k3; float postLP, lowF, lowDb, midF, midDb, trim; };
+    static const Mode& mode (int i)
+    {
+        static const Mode t[6] = {
+            //           tight  preF  preDb preLP  gBase gRange bias  c1   s1     g2  c2   s2     g3  s3    k1 k2 k3 postLP lowF lowDb midF  midDb  trim
+            /* Crunch */ { 70, 900, 3, 7000, 4, 28, 0.10f, 40, 12000, 6, 60, 9000, 0, 8000, 2, 0, 0, 6500, 110, 1, 1200, 1.5f, -5 },
+            /* Lead   */ { 100, 1000, 5, 6500, 14, 30, 0.08f, 60, 10000, 12, 120, 8000, 6, 7000, 2, 0, 0, 6000, 100, 2, 700, 1, -11 },
+            /* Modern */ { 150, 750, 4, 7500, 18, 30, 0.12f, 90, 11000, 14, 160, 8000, 8, 7500, 2, 2, 0, 7000, 90, 3, 500, -4, -10 },
+            /* Thrash */ { 220, 1400, 7, 8000, 18, 30, 0.05f, 120, 12000, 12, 200, 9000, 8, 8000, 1, 1, 0, 7500, 100, 2, 900, 2, -12 },
+            /* Sludge */ { 40, 500, 2, 5000, 16, 30, 0.35f, 25, 8000, 14, 30, 6000, 6, 5000, 2, 3, 0, 4500, 100, 4, 800, -2, -13 },
+            /* Razor  */ { 120, 1100, 6, 9000, 20, 30, 0.0f, 80, 14000, 16, 100, 10000, 10, 9000, 1, 1, 1, 8000, 95, 5, 1200, 4, -14 } };
+        return t[std::max (0, std::min (5, i))];
+    }
+    OnePole inHP[2], preLP[2], c1[2], s1[2], c2[2], s2[2], s3[2]; DcBlock dc[2]; OsVar os[2];
+    Biquad tight, pre, postLP, low, voice, bass, mid, treb;
+    Smooth drive; float env = 0, gate = 1; int hold = 0; bool open = true;
+    int lastMode = -1; float last[8] = {}; double osr = 0;
+    void prepare (double s, int b) override
+    {
+        Effect::prepare (s, b);
+        for (int c = 0; c < 2; ++c) { inHP[c].setHz (25.0f, sr); dc[c].setup (sr); }
+        drive.setTime (30.0f, sr);
+        lastMode = -1; osr = 0;
+        reset();
+    }
+    void reset() override
+    {
+        for (int c = 0; c < 2; ++c) { inHP[c].reset(); preLP[c].reset(); c1[c].reset(); s1[c].reset(); c2[c].reset(); s2[c].reset(); s3[c].reset(); dc[c].reset(); os[c].reset(); }
+        for (auto* q : { &tight, &pre, &postLP, &low, &voice, &bass, &mid, &treb }) q->reset();
+        env = 0; gate = 1; hold = 0; open = true; drive.reset (-1.0f);
+    }
+    void process (float* L, float* R, int n, const float* v, const Context& ctx) override
+    {
+        for (auto& o : os) o.setStages (osStages (3, ctx.quality));
+        const int mi = std::max (0, std::min (5, (int) v[6]));
+        const Mode& M = mode (mi);
+        const bool mch = mi != lastMode || sr * os[0].factor() != osr;
+        if (mch)
+        {
+            osr = sr * os[0].factor();
+            for (int c = 0; c < 2; ++c)
+            {
+                preLP[c].setHz (M.preLP, sr);
+                c1[c].setHz (M.c1, osr); s1[c].setHz (M.s1, osr); c2[c].setHz (M.c2, osr); s2[c].setHz (M.s2, osr); s3[c].setHz (M.s3, osr);
+            }
+            pre.set (Biquad::Peak, M.preF, 0.7f, M.preDb, sr);
+            postLP.set (Biquad::LP, M.postLP, 0.6f, 0, sr);
+            low.set (Biquad::Peak, M.lowF, 0.9f, M.lowDb, sr);
+            voice.set (Biquad::Peak, M.midF, 0.8f, M.midDb, sr);
+        }
+        if (mch || v[5] != last[5]) tight.set (Biquad::HP, clampf (M.tight * std::exp2 ((v[5] * 0.01f - 0.5f) * 2.5f), 15.0f, 1200.0f), 0.65f, 0, sr);
+        if (mch || v[1] != last[1]) bass.set (Biquad::LowShelf, 120.0f, 0.7f, v[1], sr);
+        if (mch || v[2] != last[2] || v[3] != last[3]) mid.set (Biquad::Peak, v[3], 0.9f, v[2], sr);
+        if (mch || v[4] != last[4]) treb.set (Biquad::HighShelf, 3000.0f, 0.7f, v[4], sr);
+        lastMode = mi;
+        for (int k = 0; k < 8; ++k) last[k] = v[k];
+
+        drive.tgt = dbToGain (M.gBase + v[0] * 0.01f * M.gRange);
+        if (drive.cur < 0.0f) drive.reset (drive.tgt);
+        const float g2 = dbToGain (M.g2), g3 = dbToGain (M.g3), bias = M.bias;
+        const float off = clipCurve (M.k1, bias);
+        // the stages saturate, so the level hardly moves with Gain; trim puts every mode near the Distortion / Fuzz's level
+        const float outG = 0.35f * dbToGain (M.trim);
+        // gate: listens to the guitar before the gain (so it isn't fooled by amplified hiss), mutes after it
+        const float gatePct = v[7];
+        const float thrO = dbToGain (-90.0f + 0.6f * gatePct), thrC = thrO * 0.5f;
+        const float envRel = onePoleCoef (8.0f, sr), gRel = 1.0f - onePoleCoef (60.0f, sr);
+        const int holdS = int (0.04 * sr);
+        float* ch[2] = { L, R };
+        float gSum = 0.0f;
+        for (int i = 0; i < n; ++i)
+        {
+            const float gain = drive.next();
+            float t[2];
+            for (int c = 0; c < 2; ++c) t[c] = tight.tick (inHP[c].hp (ch[c][i]), c);
+            if (gatePct > 0.5f)
+            {
+                const float d = maxAbs (t[0], t[1]);
+                env = d > env ? d : env * envRel;
+                if (env > thrO) { open = true; hold = holdS; }
+                else if (env < thrC) { if (hold > 0) --hold; else open = false; }
+                if (open) gate = 1.0f; else gate += (0.0f - gate) * gRel;   // opens at once (the pick attack masks it), closes smoothly
+            }
+            else gate = 1.0f;
+            gSum += gate;
+            for (int c = 0; c < 2; ++c)
+            {
+                const float s = preLP[c].lp (pre.tick (t[c], c)) * gain;
+                float y = os[c].process (s, [&] (float u)
+                {
+                    float a = clipCurve (M.k1, u + bias) - off;
+                    a = c1[c].hp (s1[c].lp (a));
+                    float b = clipCurve (M.k2, a * g2);
+                    b = c2[c].hp (s2[c].lp (b));
+                    return s3[c].lp (clipCurve (M.k3, b * g3));
+                });
+                y = dc[c].tick (y);
+                y = postLP.tick (y, c);
+                y = voice.tick (low.tick (y, c), c);
+                y = treb.tick (mid.tick (bass.tick (y, c), c), c);
+                ch[c][i] = y * outG * gate;
+            }
+        }
+        meter = gatePct > 0.5f && n > 0 ? gSum / float (n) : 0.0f;   // the strip shows the gate opening
+    }
+};
+
+struct BoostDriveFx final : Effect
+{
+    // pre: 0 none, 1 peak, 2 high shelf; preDb grows with Drive from preLo to preHi. g2 > 0 adds a second (stacked) stage.
+    // head = clean headroom of a boost (the curve only rounds off peaks above it). split = keep the lows clean (bass).
+    struct Mode { float tight; int pre; float preF, preQ, preLo, preHi, gBase, gRange; int k1; float g2; int k2; float bias, toneLP, midF, head, trimLo, trimHi; bool boost, split; };
+    static const Mode& mode (int i)
+    {
+        static const Mode t[10] = {
+            //                 tight pre preF  preQ  preLo preHi gBase gRange k1 g2  k2 bias   toneLP midF  head  trimLo trimHi boost  split
+            /* Clean Boost  */ { 25,  0, 1000, 0.7f, 0,    0,    0,    20,    3, 0,  0, 0.0f,  18000, 800,  2.5f, 0,     0,     true,  false },
+            /* Mid Boost    */ { 120, 1, 900,  0.7f, 4,    12,   0,    14,    3, 0,  0, 0.0f,  12000, 900,  2.0f, 0,     0,     true,  false },
+            /* Treble Boost */ { 450, 2, 2500, 0.7f, 3, 6, 4, 22, 2, 0, 0, 0.15f, 9000, 1500, 1.2f, 3.0f, 3.0f, true, false },
+            /* Fat Boost    */ { 30,  1, 220,  0.8f, 3,    9,    0,    16,    3, 0,  0, 0.0f,  14000, 400,  2.0f, 0,     0,     true,  false },
+            /* Warm Drive   */ { 60, 1, 600, 0.6f, 2, 3, 6, 26, 0, 0, 0, 0.05f, 5500, 700, 1.0f, 0.5f, -11.4f, false, false },
+            /* Mid Drive    */ { 700, 1, 750, 0.8f, 5, 7, 10, 30, 0, 0, 0, 0.0f, 4500, 750, 1.0f, 5.4f, -10.2f, false, false },
+            /* Crunch       */ { 100, 1, 1200, 0.7f, 2, 4, 12, 26, 2, 8, 0, 0.12f, 6000, 1000, 1.0f, -8.4f, -12.0f, false, false },
+            /* Hot Drive    */ { 160, 1, 1600, 0.8f, 4, 6, 16, 28, 1, 0, 0, 0.04f, 7000, 1500, 1.0f, -5.1f, -11.7f, false, false },
+            /* Stacked      */ { 300, 1, 800, 0.8f, 4, 6, 14, 28, 0, 10, 2, 0.08f, 5000, 800, 1.0f, -8.4f, -12.5f, false, false },
+            /* Bass Drive   */ { 20, 1, 900, 0.7f, 3, 5, 10, 30, 0, 0, 0, 0.0f, 5000, 600, 1.0f, -0.8f, -11.3f, false, true } };
+        return t[std::max (0, std::min (9, i))];
+    }
+    OnePole split[2], s1[2], s2[2]; DcBlock dc[2]; OsVar os[2];
+    Biquad tight, pre, toneLP, bass, mid, treb;
+    Smooth drive;
+    int lastMode = -1; float last[8] = {}; double osr = 0;
+    void prepare (double s, int b) override
+    {
+        Effect::prepare (s, b);
+        for (int c = 0; c < 2; ++c) { dc[c].setup (sr); split[c].setHz (180.0f, sr); }
+        drive.setTime (30.0f, sr);
+        lastMode = -1; osr = 0;
+        reset();
+    }
+    void reset() override
+    {
+        for (int c = 0; c < 2; ++c) { split[c].reset(); s1[c].reset(); s2[c].reset(); dc[c].reset(); os[c].reset(); }
+        for (auto* q : { &tight, &pre, &toneLP, &bass, &mid, &treb }) q->reset();
+        drive.reset (-1.0f);
+    }
+    void process (float* L, float* R, int n, const float* v, const Context& ctx) override
+    {
+        for (auto& o : os) o.setStages (osStages (2, ctx.quality));
+        const int mi = std::max (0, std::min (9, (int) v[6]));
+        const Mode& M = mode (mi);
+        const float dr = v[0] * 0.01f;
+        const bool mch = mi != lastMode || sr * os[0].factor() != osr;
+        if (mch)
+        {
+            osr = sr * os[0].factor();
+            for (int c = 0; c < 2; ++c) { s1[c].setHz (std::min (M.toneLP * 2.0f, 16000.0f), osr); s2[c].setHz (9000.0f, osr); }
+            toneLP.set (Biquad::LP, M.toneLP, 0.6f, 0, sr);
+        }
+        if (mch || v[7] != last[7]) tight.set (Biquad::HP, clampf (M.tight * std::exp2 ((v[7] * 0.01f - 0.5f) * 3.0f), 10.0f, 1500.0f), 0.6f, 0, sr);
+        if (mch || v[0] != last[0])
+        {
+            const float pdb = lerp (M.preLo, M.preHi, dr);
+            if (M.pre == 1) pre.set (Biquad::Peak, M.preF, M.preQ, pdb, sr);
+            else if (M.pre == 2) pre.set (Biquad::HighShelf, M.preF, M.preQ, pdb, sr);
+            else pre.set (Biquad::Peak, M.preF, M.preQ, 0, sr);
+        }
+        if (mch || v[1] != last[1]) bass.set (Biquad::LowShelf, 100.0f, 0.7f, v[1], sr);
+        if (mch || v[2] != last[2]) mid.set (Biquad::Peak, M.midF, 0.8f, v[2], sr);
+        if (mch || v[3] != last[3]) treb.set (Biquad::HighShelf, 2500.0f, 0.7f, v[3], sr);
+        lastMode = mi;
+        for (int k = 0; k < 8; ++k) last[k] = v[k];
+
+        drive.tgt = dbToGain (M.gBase + dr * M.gRange);
+        if (drive.cur < 0.0f) drive.reset (drive.tgt);
+        const float head = M.head, invHead = 1.0f / head, bias = M.bias, g2 = dbToGain (M.g2);
+        const float off = clipCurve (M.k1, bias);
+        // boosts get louder with Drive (that's the point); drives keep their level, Level trims both
+        const float outG = dbToGain (v[4] + lerp (M.trimLo, M.trimHi, dr)) * (M.boost ? 1.0f : 0.5f);
+        const float blend = v[5] * 0.01f;
+        float* ch[2] = { L, R };
+        float pk = 0.0f;
+        for (int i = 0; i < n; ++i)
+        {
+            const float gain = drive.next();
+            for (int c = 0; c < 2; ++c)
+            {
+                const float x = ch[c][i];
+                float lowPart = 0.0f, in = x;
+                if (M.split) { lowPart = split[c].lp (x); in = x - lowPart; }
+                const float s = pre.tick (tight.tick (in, c), c) * gain;
+                float y = os[c].process (s, [&] (float u)
+                {
+                    if (M.boost) return clipCurve (M.k1, u * invHead + bias) * head - off * head;
+                    float a = clipCurve (M.k1, u + bias) - off;
+                    if (M.g2 > 0.0f) a = clipCurve (M.k2, s1[c].lp (a) * g2);
+                    return s2[c].lp (a);
+                });
+                y = dc[c].tick (y);
+                y = toneLP.tick (y, c);
+                if (M.split) y += lowPart * std::sqrt (gain) * 0.5f;
+                y = treb.tick (mid.tick (bass.tick (y, c), c), c);
+                y = y * outG + x * blend;
+                ch[c][i] = y;
+                pk = std::max (pk, std::fabs (y));
+            }
+        }
+        meter = clampf (pk, 0.0f, 1.0f);
+    }
+};
+
 } // namespace
 
 std::unique_ptr<Effect> createEffect (int type)
@@ -3622,6 +3852,8 @@ std::unique_ptr<Effect> createEffect (int type)
         case FxPrism:      e.reset (new PrismFx()); break;
         case FxDream:      e.reset (new DreamFx()); break;
         case FxMicroverse: e.reset (new MicroverseFx()); break;
+        case FxHeavy:      e.reset (new HeavyFx()); break;
+        case FxBoost:      e.reset (new BoostDriveFx()); break;
         default:           e.reset (new NoneFx()); type = FxNone; break;
     }
     e->type = type;

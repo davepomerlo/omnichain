@@ -16,3 +16,5 @@
     { "Tube Vari-Mu", -60.0 },
     { "Multiband Compressor", -60.0 },
     { "Wavefolder", -37.1 },
+    { "Heavy Distortion", -60.0 },
+    { "Boost / Drive", -60.0 },

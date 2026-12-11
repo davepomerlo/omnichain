@@ -1,6 +1,6 @@
 # OmniChain: modular multi-FX (VST3)
 
-An 8-slot effects chain where any slot can hold any of 63 built-in effects, plus a **Cab IR loader**
+An 8-slot effects chain where any slot can hold any of 65 built-in effects, plus a **Cab IR loader**
 and a **Neural Amp Modeler (NAM) loader** for free captures of real amps, pedals and cabinets. You can reorder the chain by dragging,
 and the plugin reports **0 samples of latency**. A full 8-slot chain uses about 1–2 % of one CPU core.
 
@@ -79,6 +79,29 @@ cp -r OmniChain.vst3 ~/.vst3/ && cp -r OmniChain.lv2 ~/.lv2/ && cp OmniChain.cla
 
 The standalone app (`OmniChain.exe` / `OmniChain.app` / `OmniChain`) lets you plug your guitar interface in and play with no DAW needed.
 Set the audio device under *Options → Audio/MIDI settings*.
+
+## Coming in the next release: heavier drives and boosts
+
+* **Heavy Distortion** (Drive & Amp). A high-gain pedal built from three cascaded gain stages with filtering between
+  them, 8x oversampled at High quality (16x at Ultra). Knobs: **Gain, Bass, Mid, Mid Freq** (200 Hz to 3 kHz),
+  **Treble, Tight** (how much low end goes into the clipping), **Mode** and a built-in **Gate** that listens to your
+  guitar before the gain, so it shuts the hiss without choking the notes. Six modes:
+  * **Crunch:** one main stage, amp-like crunch that cleans up with your picking.
+  * **Lead:** smooth, compressed and singing, with a gentle mid push.
+  * **Modern:** tight, thick high gain with scooped mids and a firm low end.
+  * **Thrash:** very tight and bright, cuts through for fast riffs.
+  * **Sludge:** loose, saturated and dark for doom and stoner tones.
+  * **Razor:** the most aggressive, hard-clipped buzz with big lows and upper mids.
+* **Boost / Drive** (Drive & Amp). Ten modes in one pedal: **Clean Boost** (up to +20 dB, very transparent),
+  **Mid Boost, Treble Boost, Fat Boost**, then **Warm Drive, Mid Drive, Crunch, Hot Drive, Stacked** (two drive stages)
+  and **Bass Drive** (keeps your low end clean while the rest drives). Knobs: **Drive, Bass, Mid, Treble, Level,
+  Blend** (mixes your clean signal back in), **Mode** and **Tight**. Every drive mode is level-matched, so turning up
+  Drive adds dirt, not volume. On the boosts, Drive is the boost.
+  * Classic trick: **Mid Drive** with Drive at 0, Level up and Tight a little past noon, in front of a high-gain amp
+    or NAM capture, tightens it right up.
+* 10 new factory presets: *Heavy: Modern Rhythm, Thrash Riffs, Sludge Doom, Razor Lead, Singing Lead* and
+  *Boost: Tight Metal Push, Clean Boost Lead, Stacked Blues, Treble Boost Rock, Bass Grit*.
+* Your existing presets and projects load exactly as before: the Overdrive and Distortion / Fuzz are unchanged.
 
 ## New in 2.7.1
 
@@ -362,7 +385,7 @@ expression pedal. Any other knob can be linked the same way, for example Freeze 
 | Category | Effects |
 |---|---|
 | Dynamics | Noise Gate, Compressor (VCA → opto character), Transient Shaper, Limiter / Clipper, **Slow Swell** (auto volume swells) |
-| Drive & Amp | Overdrive (screamer + clean blend), Distortion / Fuzz (Rat, Muff, Fuzz Face, Octave Fuzz + dying-battery bias), **Amp + Cab** (3 tube stages, tone stack, sag, 4 cabs), Tape Machine |
+| Drive & Amp | Overdrive (screamer + clean blend), Distortion / Fuzz (Rat, Muff, Fuzz Face, Octave Fuzz + dying-battery bias), **Heavy Distortion** (6 high-gain modes, sweepable mids, gate), **Boost / Drive** (10 boost and overdrive modes), **Amp + Cab** (3 tube stages, tone stack, sag, 4 cabs), Tape Machine |
 | Filter & EQ | 5-band EQ, Envelope Filter (auto-wah), Ladder Filter + LFO, **Talk Box** (A-E-I-O-U formant morph) |
 | Modulation | Chorus (1–4 voices), Flanger (tempo sync), Phaser (2–12 stages), Tremolo / Pan (harmonic mode), Uni-Vibe, Rotary Speaker, Ring Mod |
 | Pitch | Octaver (-1 / -2 / +1), Pitch Shifter / Harmonizer (2 voices + feedback spiral) |
