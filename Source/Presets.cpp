@@ -509,6 +509,56 @@ const std::vector<PresetDef>& getFactoryPresets()
             { FxOverdrive, 100, 0, { 15, 55, 700, 0, 20, -4 } },
             { FxAmp, 100, 0, { 35, 5, 6, 6, 5.5f, 2, 5, 0 } },
             { FxDelay, 30, 0, { 1200, 0, 55, 5000, 1, 25, 30, 25 } } } },
+
+        // ---- v2.8: Heavy Distortion (Gain, Bass, Mid, Mid Freq, Treble, Tight, Mode, Gate) and
+        //      Boost / Drive (Drive, Bass, Mid, Treble, Level, Blend, Mode, Tight), each into a clean amp platform ----
+        { "Heavy: Modern Rhythm", {
+            { FxHeavy, 100, 0, { 65, 2, -2, 650, 1, 60, 2, 40 } },
+            { FxAmp, 100, 0, { 25, 5, 5, 6, 5.5f, 3, 5, 1 } } } },
+
+        { "Heavy: Thrash Riffs", {
+            { FxBoost, 100, 0, { 25, 0, 0, 0, 0, 0, 1, 65 } },
+            { FxHeavy, 100, 0, { 55, 1, 2, 900, 2, 70, 3, 45 } },
+            { FxAmp, 100, 0, { 20, 5, 5, 6, 5.5f, 3, 5, 1 } } } },
+
+        { "Heavy: Sludge Doom", {
+            { FxHeavy, 100, 0, { 80, 4, -3, 500, -2, 25, 4, 30 } },
+            { FxAmp, 100, 0, { 30, 6, 5, 5, 5, 3, 5, 1 } },
+            { FxReverb, 18, 0, { 50, 2, 45, 15, 30, 0, 120, 110 } } } },
+
+        { "Heavy: Razor Lead", {
+            { FxHeavy, 100, 0, { 75, 0, 3, 1000, 1, 55, 5, 35 } },
+            { FxAmp, 100, 0, { 25, 5, 5, 6, 5.5f, 3, 5, 1 } },
+            { FxDelay, 25, 0, { D, 8, 30, 6000, 1, 30, 40, 30 } } } },
+
+        { "Heavy: Singing Lead", {
+            { FxHeavy, 100, 0, { 70, 1, 2, 800, 0, 50, 1, 30 } },
+            { FxAmp, 100, 0, { 25, 5, 5.5f, 6, 5.5f, 2, 5, 1 } },
+            { FxDelay, 28, 0, { D, 4, 35, 7000, 5, 30, 40, 40 } },
+            { FxReverb, 18, 0, { 60, 2.5f, 50, 15, 30, 0, 120, 110 } } } },
+
+        { "Boost: Tight Metal Push", {
+            { FxBoost, 100, 0, { 0, 0, 0, 0, 6, 0, 5, 70 } },
+            { FxAmp, 100, 0, { 70, 6, 4.5f, 6, 6, 3, 5, 3 } } } },
+
+        { "Boost: Clean Boost Lead", {
+            { FxBoost, 100, 0, { 50, 0, 0, 1, 0, 0, 0, 50 } },
+            { FxAmp, 100, 0, { 45, 5, 6, 6, 5.5f, 2, 5, 0 } },
+            { FxDelay, 25, 0, { D, 4, 30, 7000, 1, 30, 40, 30 } } } },
+
+        { "Boost: Stacked Blues", {
+            { FxBoost, 100, 0, { 45, 0, 1, -1, 0, 0, 8, 40 } },
+            { FxAmp, 100, 0, { 30, 5, 5.5f, 6, 5.5f, 1, 5, 1 } },
+            { FxSpring, 20, 0, { 2.0f, 3500, 50, 40, 30 } } } },
+
+        { "Boost: Treble Boost Rock", {
+            { FxBoost, 100, 0, { 60, 0, 0, 0, 0, 0, 2, 50 } },
+            { FxAmp, 100, 0, { 55, 5, 6, 5.5f, 5.5f, 2, 5, 0 } } } },
+
+        { "Boost: Bass Grit", {
+            { FxCompressor, 100, 0, { -22, 3, 10, 150, 3, 40, 20 } },
+            { FxBoost, 100, 0, { 55, 2, 2, 0, 0, 30, 9, 50 } },
+            { FxAmp, 100, 0, { 25, 5.5f, 5, 5, 5, 3, 5, 4 } } } },
     };
     return presets;
 }

@@ -245,6 +245,8 @@ Zero-lookahead brickwall limiter and soft clipper.	先読みなしのブリッ�
 Auto volume swell on every new note (violin / Slow Gear style).	新しい音ごとに自動でボリュームを立ち上げます（バイオリン奏法 / Slow Gear風）。
 Mid-hump screamer with clean blend for transparent drive.	中域が持ち上がるスクリーマー系。クリーンブレンドで透明感のあるドライブ。
 Six voicings from Rat to HM chainsaw, 8x oversampled. Bias = dying-battery sputter.	RatからHMのチェーンソーまで6つのボイシング、8倍オーバーサンプリング。Biasで電池切れのようなブチブチ音。
+Three cascaded gain stages, 8x oversampled: six high-gain modes, sweepable mids, Tight and a built-in noise gate.	3段カスケードのゲイン段、8倍オーバーサンプリング。6つのハイゲインモード、可変ミッド、Tight、ノイズゲート内蔵。
+Ten modes from clean, mid, treble and fat boosts to warm, mid, crunch, hot, stacked and bass-friendly drives.	クリーン、ミッド、トレブル、ファットのブーストから、ウォーム、ミッド、クランチ、ホット、スタック、ベース向けのドライブまで10モード。
 Five amp voicings, 4x oversampled tube stages, sagging power amp, built-in cab.	5つのアンプボイシング、4倍オーバーサンプリングの真空管段、サグするパワーアンプ、キャビネット内蔵。
 Saturation, head bump, wow, flutter, hiss and worn-tape dropouts.	サチュレーション、ヘッドバンプ、ワウ、フラッター、ヒスノイズ、劣化テープのドロップアウト。
 Low cut, low shelf, sweepable mid, high shelf, high cut.	ローカット、ローシェルフ、可変ミッド、ハイシェルフ、ハイカット。

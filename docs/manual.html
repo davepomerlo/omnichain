@@ -74,6 +74,7 @@
     <li><a href="#window">The window</a></li>
     <li><a href="#chain">Building a chain</a></li>
     <li><a href="#knobs">Knobs and typing values</a></li>
+    <li><a href="#drives">Drives and boosts</a></li>
     <li><a href="#amps">Amps and cabinets</a></li>
     <li><a href="#tone3000">TONE3000 captures</a></li>
     <li><a href="#delay">Delay, tap and Twist</a></li>
@@ -95,7 +96,7 @@
 <main>
 <section id="start">
   <h2>Getting started</h2>
-  <p>OmniChain is an eight-slot effects chain. Each slot holds one of 65 effects: 63 built in, plus a loader for cabinet impulse responses (IRs) and one for Neural Amp Modeler (NAM) captures of real amps and pedals. It adds no latency.</p>
+  <p>OmniChain is an eight-slot effects chain. Each slot holds one of 67 effects: 65 built in, plus a loader for cabinet impulse responses (IRs) and one for Neural Amp Modeler (NAM) captures of real amps and pedals. It adds no latency.</p>
   <h3>Install</h3>
   <ul>
     <li><strong>Windows:</strong> run <code>OmniChain-Windows-Setup.exe</code>. It installs the app, the VST3 and CLAP plugins (you can untick them) and the factory library of 58 captures and 102 IRs.</li>
@@ -145,6 +146,49 @@
     <li>Right-click a knob to modulate it (see <a href="#modulation">Modulation</a>) or, in the app, to map a MIDI pedal to it.</li>
     <li>A thin yellow ring outside a knob means a modulator moves it. The dot shows where it is right now.</li>
   </ul>
+</section>
+
+<section id="drives">
+  <h2>Drives and boosts</h2>
+  <p>Four drive pedals live under <span class="ui">Drive &amp; Amp</span>. Put them before an amp: the <span class="ui">Amp + Cab</span>, a NAM capture of an amp, or an amp and a Cab IR Loader. For a fixed, pedal-only sound, follow them with a Cab IR Loader.</p>
+  <h3>Heavy Distortion</h3>
+  <p>A high-gain distortion with three gain stages. <span class="ui">Gain</span> sets how hard the first stage is pushed; the level stays about the same as you turn it.</p>
+  <table>
+    <tr><th>Mode</th><th>Sound</th></tr>
+    <tr><td>Crunch</td><td>Amp-like crunch that cleans up when you pick softly.</td></tr>
+    <tr><td>Lead</td><td>Smooth and singing, with a gentle mid push.</td></tr>
+    <tr><td>Modern</td><td>Tight, thick high gain with scooped mids (the default).</td></tr>
+    <tr><td>Thrash</td><td>Very tight and bright, for fast riffing.</td></tr>
+    <tr><td>Sludge</td><td>Loose, saturated and dark, for doom and stoner.</td></tr>
+    <tr><td>Razor</td><td>Hard-clipped buzz with big lows and upper mids.</td></tr>
+  </table>
+  <ul>
+    <li><span class="ui">Bass</span>, <span class="ui">Mid</span> and <span class="ui">Treble</span> cut or boost by up to 12 dB. <span class="ui">Mid Freq</span> moves the Mid control from 200 Hz to 3 kHz: around 500 Hz for scooped or thick, 800 Hz to 1.2 kHz to cut through a band.</li>
+    <li><span class="ui">Tight</span> sets how much low end goes into the distortion. Turn it up for fast palm mutes and downtuned guitars, down for a looser, bigger sound. 50% is each mode's own voicing.</li>
+    <li><span class="ui">Gate</span> mutes the hiss between notes. It listens to your guitar before the gain, so it opens on the softest note and closes quickly when you stop. 0% turns it off; raise it until the hiss stops when you mute the strings. The thin bar under the slot's name lights up while the gate is open.</li>
+    <li>There is no separate output knob: use the slot's <span class="ui">Level</span>.</li>
+  </ul>
+  <h3>Boost / Drive</h3>
+  <p>Ten modes, from clean boosts to stacked overdrive. In the four boost modes, <span class="ui">Drive</span> is the amount of boost (up to +20 dB) and the sound stays clean until you push it hard. In the six drive modes, <span class="ui">Drive</span> adds dirt without getting much louder; <span class="ui">Level</span> sets the output.</p>
+  <table>
+    <tr><th>Mode</th><th>Use it for</th></tr>
+    <tr><td>Clean Boost</td><td>More volume for solos, or to push an amp harder without changing its tone.</td></tr>
+    <tr><td>Mid Boost</td><td>A boost that pushes the mids forward.</td></tr>
+    <tr><td>Treble Boost</td><td>Bright, cutting boost into a dark or crunchy amp.</td></tr>
+    <tr><td>Fat Boost</td><td>A warmer boost with more low mids.</td></tr>
+    <tr><td>Warm Drive</td><td>Low-gain, full-range overdrive.</td></tr>
+    <tr><td>Mid Drive</td><td>The classic mid-hump overdrive with tight lows (the default). In front of a high-gain amp, set Drive to 0 and turn Level up.</td></tr>
+    <tr><td>Crunch</td><td>Amp-style crunch with more gain.</td></tr>
+    <tr><td>Hot Drive</td><td>Higher gain with a brighter, harder edge.</td></tr>
+    <tr><td>Stacked</td><td>Two overdrives in a row: creamy sustain for leads.</td></tr>
+    <tr><td>Bass Drive</td><td>Drives the mids and highs but keeps the low end clean. Good for bass.</td></tr>
+  </table>
+  <ul>
+    <li><span class="ui">Blend</span> mixes your clean signal back in, for more punch and clarity.</li>
+    <li><span class="ui">Tight</span> works like it does on the Heavy Distortion.</li>
+  </ul>
+  <h3>Overdrive and Distortion / Fuzz</h3>
+  <p>The original two drives are unchanged, so older presets and projects sound exactly as before.</p>
 </section>
 
 <section id="amps">

@@ -68,6 +68,8 @@ enum EffectType
     FxLooper, FxFreqShift, FxWavefolder, FxUnison, FxBells, FxVinyl, FxUnderwater, FxExciter, FxDoubler, FxAcoustic,
     // Added in 2.1
     FxPrism, FxDream, FxMicroverse,
+    // Added in 2.8
+    FxHeavy, FxBoost,
     NumEffectTypes
 };
 
