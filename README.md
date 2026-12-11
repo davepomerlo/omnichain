@@ -350,11 +350,18 @@ expression pedal. Any other knob can be linked the same way, for example Freeze 
 * **Reorder:** drag a slot by its header onto another slot, or use the `<` `>` buttons. Delay and reverb tails move with the slot.
 * **Right-click a header:** reset, duplicate into the next empty slot, move to the start or end, or clear.
 * **Power button:** bypass (click-free). **MIX:** per-slot wet/dry (parallel compression, etc.). **LEVEL:** per-slot output trim.
+* **Kill dry** (right-click a header): the slot passes only the effect, with no dry signal; the Mix slider then reads
+  **WET** and sets the effect's level. Handy for a delay or reverb on a send, or in path B of the parallel routing.
+  When the slot is switched off, the dry signal passes again.
+* **When switched off** (right-click the header of a Delay, Reverb, Spring Reverb, Spiral or Ghost Verb):
+  **Trails** lets the echoes and reverb ring out, **Hard cut** stops them at once, and **Use the global setting**
+  (the default) follows **More → Delay & reverb trails after bypass**. Both settings are saved with the slot in
+  projects, presets, effect patches and snapshots, and can be automated (*Slot N Kill Dry*, *Slot N Bypass Tails*).
 * **Global:** Input, Mix (whole-chain dry/wet) and Output, with in/out meters.
 * **Knobs:** double-click resets, Ctrl/Cmd-drag gives fine control, and hovering shows the value.
 * **Presets:** 20 factory presets. **Save/Load** writes `.ocpreset` files to `Documents\OmniChain Presets`.
   They appear in the preset list automatically. Factory presets are also exposed to the host as VST programs.
-* **Automation:** every knob is automatable. Each slot exposes *Type, Bypass, Mix, Level, Knob 1–6*.
+* **Automation:** every knob is automatable. Each slot exposes *Type, Bypass, Mix, Level, Knob 1–8, Kill Dry, Bypass Tails*.
   The knob's text changes to match whichever effect is loaded.
 
 ## The effects

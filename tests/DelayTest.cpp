@@ -1,5 +1,5 @@
 // OmniChain - behaviour test for the pedal-style Delay: echo timing per type, Twist stability,
-// click-free time changes, CPU per type, and trails after bypass through the engine.
+// click-free time changes, CPU per type, trails after bypass (global and per slot) and kill dry through the engine.
 #include "../Source/dsp/Engine.h"
 #include "../Source/dsp/Effects.h"
 #include "../Source/dsp/DspCommon.h"
@@ -123,18 +123,23 @@ int main()
         check (std::fabs (hit / sr - 10.0) < 0.01, "10 s echo time");
     }
 
-    // 5) trails through the engine: bypass leaves the echoes ringing, trails off cuts them
-    for (int trailsOn = 1; trailsOn >= 0; --trailsOn)
+    // 5) trails through the engine: bypass leaves the echoes ringing, trails off cuts them.
+    //    Cases: global on / off with the slot on "Global", then the slot's own Trails / Cut overriding the global setting.
+    struct TrailCase { bool global; int slotMode; bool expectTail; const char* name; };
+    const TrailCase cases[] = { { true, Engine::TailGlobal, true, "global on " }, { false, Engine::TailGlobal, false, "global off" },
+                                { false, Engine::TailTrails, true, "slot trails (global off)" }, { true, Engine::TailCut, false, "slot cut (global on)" } };
+    for (const auto& tc : cases)
     {
         Engine eng;
         std::atomic<float> type { (float) FxDelay }, byp { 0 }, mix { 50 }, lvl { 0 }, p[kParamsPerSlot], gin { 0 }, gout { 0 }, gmix { 100 };
+        std::atomic<float> kd { 0 }, tail { (float) tc.slotMode };
         auto v = defaults(); v[0] = 250; v[2] = 40;
         for (int k = 0; k < kParamsPerSlot; ++k) { const auto& pi = info.params[k]; p[k] = pi.name ? paramToNorm (pi, v[(size_t) k]) : 0.0f; }
-        SlotParamRefs r; r.type = &type; r.bypass = &byp; r.mix = &mix; r.level = &lvl;
+        SlotParamRefs r; r.type = &type; r.bypass = &byp; r.mix = &mix; r.level = &lvl; r.killDry = &kd; r.tailMode = &tail;
         for (int k = 0; k < kParamsPerSlot; ++k) r.p[k] = &p[k];
         eng.setSlotParams (0, r);
         eng.setGlobalParams (&gin, &gout, &gmix);
-        eng.trails = trailsOn != 0;
+        eng.trails = tc.global;
         eng.prepare (sr, bs);
         for (int i = 0; i < 20; ++i) eng.service();
         double ph = 0; float tailPk = 0, dryPk = 0;
@@ -152,11 +157,47 @@ int main()
                 if (pos > int (sr * 2.9)) dryPk = std::max (dryPk, std::fabs (L[i]));
             }
         }
-        std::printf ("trails %s: tail after bypass %.3f\n", trailsOn ? "on " : "off", tailPk);
-        if (trailsOn) check (tailPk > 0.05f, "trails keep echoes after bypass");
-        else          check (tailPk < 1.0e-3f, "trails off cuts echoes on bypass");
+        std::printf ("trails, %s: tail after bypass %.3f\n", tc.name, tailPk);
+        if (tc.expectTail) check (tailPk > 0.05f, "trails keep echoes after bypass");
+        else               check (tailPk < 1.0e-3f, "hard cut stops echoes on bypass");
         check (dryPk < 1.0e-3f, "silence after the tail");
     }
+
+    // 6) kill dry: a click into a 250 ms delay. Off: the click passes at Mix 50%. On: only the echo, at the Mix level.
+    //    Bypassed with kill dry on: the dry signal passes again (a bypassed slot never goes silent).
+    for (int killOn = 0; killOn <= 1; ++killOn)
+        for (int bypassed = 0; bypassed <= 1; ++bypassed)
+        {
+            Engine eng;
+            std::atomic<float> type { (float) FxDelay }, byp { (float) bypassed }, mix { 50 }, lvl { 0 }, p[kParamsPerSlot], gin { 0 }, gout { 0 }, gmix { 100 };
+            std::atomic<float> kd { (float) killOn }, tail { 0 };
+            auto v = defaults(); v[0] = 250; v[2] = 0;
+            for (int k = 0; k < kParamsPerSlot; ++k) { const auto& pi = info.params[k]; p[k] = pi.name ? paramToNorm (pi, v[(size_t) k]) : 0.0f; }
+            SlotParamRefs r; r.type = &type; r.bypass = &byp; r.mix = &mix; r.level = &lvl; r.killDry = &kd; r.tailMode = &tail;
+            for (int k = 0; k < kParamsPerSlot; ++k) r.p[k] = &p[k];
+            eng.setSlotParams (0, r);
+            eng.setGlobalParams (&gin, &gout, &gmix);
+            eng.prepare (sr, bs);
+            for (int i = 0; i < 20; ++i) eng.service();
+            float dryPk = 0, echoPk = 0;
+            const int clickAt = int (sr * 0.2);
+            for (int pos = 0; pos < int (sr * 0.8); pos += bs)
+            {
+                float L[bs], R[bs];
+                for (int i = 0; i < bs; ++i) L[i] = R[i] = (pos + i == clickAt) ? 1.0f : 0.0f;
+                eng.process (L, R, bs, ctx);
+                for (int i = 0; i < bs; ++i)
+                {
+                    const int t = pos + i - clickAt;
+                    if (t >= 0 && t < 48) dryPk = std::max (dryPk, std::fabs (L[i]));
+                    if (t > int (sr * 0.2) && t < int (sr * 0.3)) echoPk = std::max (echoPk, std::fabs (L[i]));
+                }
+            }
+            std::printf ("kill dry %s, %s: click %.3f, echo %.3f\n", killOn ? "on " : "off", bypassed ? "bypassed" : "on      ", dryPk, echoPk);
+            if (bypassed)    check (std::fabs (dryPk - 1.0f) < 1.0e-6f && echoPk < 1.0e-6f, "bypassed slot passes the dry signal untouched");
+            else if (killOn) check (dryPk < 1.0e-3f && echoPk > 0.05f, "kill dry removes the dry signal and keeps the echo");
+            else             check (std::fabs (dryPk - 0.5f) < 0.02f && echoPk > 0.05f, "Mix 50% passes half the dry signal");
+        }
 
     std::printf ("\n%s (%d failures)\n", failures ? "FAILED" : "ALL OK", failures);
     return failures ? 1 : 0;

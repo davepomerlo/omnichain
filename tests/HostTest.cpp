@@ -1049,6 +1049,83 @@ int main (int argc, char** argv)
         CHECK (oc_i18n::tr ("Undo") == "Undo", "back to English");
     }
 
+    // 24. v2.8: kill dry and per-slot bypass tails (saved with the project, presets, patches; old files get the defaults)
+    {
+        auto kdOf = [] (OmniChainProcessor& pr, int sl) { return pr.param (sl, "kd")->getValue() > 0.5f; };
+        auto tailOf = [] (OmniChainProcessor& pr, int sl) { return roundToInt (pr.param (sl, "tail")->getValue() * 2.0f); };
+        auto setKdTail = [] (OmniChainProcessor& pr, int sl, bool kd, int tail)
+        {
+            pr.param (sl, "kd")->setValueNotifyingHost (kd ? 1.0f : 0.0f);
+            pr.param (sl, "tail")->setValueNotifyingHost (pr.param (sl, "tail")->convertTo0to1 ((float) tail));
+        };
+        OmniChainProcessor a; a.setPlayConfigDetails (2, 2, sr, bs); a.prepareToPlay (sr, bs);
+        a.setSlotType (0, oc::FxDelay, true); a.setSlotType (1, oc::FxReverb, true);
+        CHECK (! kdOf (a, 0) && tailOf (a, 0) == 0, "new effect: kill dry off, tails follow the global setting");
+        setKdTail (a, 0, true, 2); setKdTail (a, 1, false, 1);
+
+        // project round trip
+        MemoryBlock mb; a.getStateInformation (mb);
+        OmniChainProcessor b; b.setPlayConfigDetails (2, 2, sr, bs); b.prepareToPlay (sr, bs);
+        b.setStateInformation (mb.getData(), (int) mb.getSize());
+        CHECK (kdOf (b, 0) && tailOf (b, 0) == 2 && ! kdOf (b, 1) && tailOf (b, 1) == 1, "kill dry and bypass tails saved with the project");
+
+        // a project from before v2.8 (no kd / tail parameters) loaded where kill dry was on: back to the defaults
+        auto tree = ValueTree::fromXml (*AudioProcessor::getXmlFromBinary (mb.getData(), (int) mb.getSize()));
+        for (int i = tree.getNumChildren(); --i >= 0;)
+        {
+            const auto id = tree.getChild (i).getProperty ("id").toString();
+            if (id.endsWith ("_kd") || id.endsWith ("_tail")) tree.removeChild (i, nullptr);
+        }
+        MemoryBlock old; AudioProcessor::copyXmlToBinary (*tree.createXml(), old);
+        b.setStateInformation (old.getData(), (int) old.getSize());
+        CHECK (! kdOf (b, 0) && tailOf (b, 0) == 0 && tailOf (b, 1) == 0 && b.getSlotType (0) == oc::FxDelay, "old project: kill dry off, tails global");
+
+        // preset files: saved and loaded; an old preset resets them too
+        const auto pf = File::getSpecialLocation (File::tempDirectory).getChildFile ("oc kd test.ocpreset");
+        CHECK (a.savePresetFile (pf), "save preset");
+        CHECK (b.loadPresetFile (pf) && kdOf (b, 0) && tailOf (b, 0) == 2 && tailOf (b, 1) == 1, "kill dry and bypass tails saved in presets");
+        auto px = XmlDocument::parse (pf);
+        for (int i = px->getNumChildElements(); --i >= 0;)
+            if (auto* e = px->getChildElement (i); e->getStringAttribute ("id").endsWith ("_kd") || e->getStringAttribute ("id").endsWith ("_tail")) px->removeChildElement (e, true);
+        px->writeTo (pf);
+        CHECK (b.loadPresetFile (pf) && ! kdOf (b, 0) && tailOf (b, 0) == 0 && tailOf (b, 1) == 0, "old preset: kill dry off, tails global");
+        pf.deleteFile();
+
+        // effect patches, slot moves and copies carry them; picking another effect resets them
+        const auto patch = File::getSpecialLocation (File::tempDirectory).getChildFile ("oc kd test.ocslot");
+        CHECK (a.saveSlotPatch (0, patch) && b.loadSlotPatch (3, patch) && kdOf (b, 3) && tailOf (b, 3) == 2, "effect patch keeps kill dry and tails");
+        patch.deleteFile();
+        a.moveSlot (0, 2);
+        CHECK (a.getSlotType (2) == oc::FxDelay && kdOf (a, 2) && tailOf (a, 2) == 2 && ! kdOf (a, 0) && tailOf (a, 0) == 1, "slot move carries kill dry and tails");
+        a.copySlot (2, 5);
+        CHECK (kdOf (a, 5) && tailOf (a, 5) == 2, "slot copy carries kill dry and tails");
+        a.setSlotType (5, oc::FxChorus, true);
+        CHECK (! kdOf (a, 5) && tailOf (a, 5) == 0, "another effect starts with kill dry off");
+        snapshot (a, outDir + "/omnichain_v28_killdry.png");   // slot 3: Delay with kill dry on (Mix label reads WET)
+
+        // audio: kill dry on a Delay at Mix 50% in the plugin: the click itself no longer passes
+        OmniChainProcessor k; k.setPlayConfigDetails (2, 2, sr, bs); k.prepareToPlay (sr, bs);
+        k.setSlotType (0, oc::FxDelay, true);
+        auto* mixP = k.param (0, "mix"); mixP->setValueNotifyingHost (mixP->convertTo0to1 (50.0f));
+        auto clickPeak = [&] (bool kd)
+        {
+            k.param (0, "kd")->setValueNotifyingHost (kd ? 1.0f : 0.0f);
+            k.prepareToPlay (sr, bs);
+            for (int i = 0; i < 10; ++i) k.engine.service();
+            AudioBuffer<float> buf (2, bs); MidiBuffer mid; float pk = 0;
+            for (int blk = 0; blk < 8; ++blk)
+            {
+                buf.clear(); if (blk == 4) { buf.setSample (0, 10, 1.0f); buf.setSample (1, 10, 1.0f); }
+                k.processBlock (buf, mid);
+                if (blk == 4) pk = buf.getMagnitude (0, 0, bs);
+            }
+            return pk;
+        };
+        const float withDry = clickPeak (false), noDry = clickPeak (true);
+        std::printf ("kill dry in the plugin: click %.3f -> %.3f\n", withDry, noDry);
+        CHECK (withDry > 0.4f && noDry < 1.0e-3f, "kill dry removes the dry signal in the plugin");
+    }
+
     std::printf ("\n%s (%d failures)\n", failures ? "FAILED" : "ALL HOST TESTS OK", failures);
     return failures ? 1 : 0;
 }

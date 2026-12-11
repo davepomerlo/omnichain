@@ -416,7 +416,7 @@ SlotCard::SlotCard (OmniChainProcessor& p, OmniChainPanel& e, int i) : proc (p),
         l->setInterceptsMouseClicks (false, false);
         addAndMakeVisible (*l);
     }
-    mix.onValueChange = [this] { mixLabel.setText ("MIX " + mix.getTextFromValue (mix.getValue()), dontSendNotification); };
+    mix.onValueChange = [this] { updateMixLabel(); };
     level.onValueChange = [this] { levelLabel.setText ("LEVEL " + level.getTextFromValue (level.getValue()), dontSendNotification); };
 
     auto& st = proc.apvts;
@@ -476,14 +476,32 @@ void SlotCard::rebuildForType (int type)
     mix.setDoubleClickReturnValue (true, info.defaultMix * 100.0);
     for (auto* s : { &mix, &level }) { s->setVisible (! empty); s->setColour (Slider::trackColourId, accent); }
     mixLabel.setVisible (! empty); levelLabel.setVisible (! empty);
+    updateMixLabel();
     power.setColour (TextButton::buttonOnColourId, accent);
     power.setVisible (! empty);
     resized();
     repaint();
 }
 
+// Kill dry turns the Mix slider into the effect's level ("WET"); the tooltip also says how bypass treats its tail.
+void SlotCard::updateMixLabel()
+{
+    const bool kd = proc.param (index, "kd")->getValue() > 0.5f;
+    const int tail = roundToInt (proc.param (index, "tail")->getValue() * 2.0f);
+    mixLabel.setText (String (kd ? "WET " : "MIX ") + mix.getTextFromValue (mix.getValue()) + (kd ? "  " + tr ("(DRY OFF)") : String()), dontSendNotification);
+    mixLabel.setColour (Label::textColourId, kd ? accent.brighter (0.3f) : ocui::textDim);
+    String tip = kd ? tr ("Kill dry is on: only the effect passes this slot, Mix sets its level.") : tr ("Wet / dry balance of this effect.");
+    if (oc::typeHasTails (shownType))
+        tip << "\n" << tr (tail == 1 ? "Switching it off lets the tail ring out." : tail == 2 ? "Switching it off cuts the tail at once."
+                                                                                     : "Switching it off follows More > Delay & reverb trails after bypass.");
+    tip << "\n" << tr ("Right-click the slot header to change.");
+    mix.setTooltip (tip);
+    shownKd = kd; shownTail = tail;
+}
+
 void SlotCard::refresh()
 {
+    if ((proc.param (index, "kd")->getValue() > 0.5f) != shownKd || roundToInt (proc.param (index, "tail")->getValue() * 2.0f) != shownTail) updateMixLabel();
     {
         const auto rt = proc.getRouting();
         const int lane = (rt.parallel && index >= rt.split && index < rt.merge) ? (int) ((rt.lanes >> index) & 1u) : -1;
@@ -914,6 +932,20 @@ void SlotCard::showMenu()
     m.addSubMenu ("Load effect patch", patches, patches.getNumItems() > 0);
     m.addItem (7, "Open effect patches folder");
     m.addSeparator();
+    {
+        // kill dry and what happens to the tail when the effect is switched off (saved with the slot, presets and snapshots)
+        const bool fxOn = shownType != oc::FxNone;
+        const bool kd = proc.param (index, "kd")->getValue() > 0.5f;
+        m.addItem (8, "Kill dry (effect only, no dry signal)", fxOn, kd);
+        const int tail = roundToInt (proc.param (index, "tail")->getValue() * 2.0f);
+        const bool tails = oc::typeHasTails (shownType);
+        PopupMenu tm;
+        tm.addItem (20, String (tr ("Use the global setting")) + " (" + tr (proc.getTrails() ? "trails" : "cut") + ")", true, tail == 0);
+        tm.addItem (21, "Trails: let the tail ring out", true, tail == 1);
+        tm.addItem (22, "Hard cut: stop at once", true, tail == 2);
+        m.addSubMenu ("When switched off", tm, fxOn && tails);
+    }
+    m.addSeparator();
     m.addItem (1, "Reset parameters", shownType != oc::FxNone);
     m.addItem (2, "Duplicate into next empty slot", shownType != oc::FxNone);
     m.addItem (3, "Move to start of chain", index > 0);
@@ -936,6 +968,13 @@ void SlotCard::showMenu()
             case 4: proc.moveSlot (index, oc::kNumSlots - 1); break;
             case 5: proc.setSlotType (index, oc::FxNone, true); break;
             case 6: safe->saveSlotPatch(); break;
+            case 8: { auto* p = proc.param (index, "kd"); p->beginChangeGesture(); p->setValueNotifyingHost (p->getValue() > 0.5f ? 0.0f : 1.0f); p->endChangeGesture(); break; }
+            case 20: case 21: case 22:
+            {
+                auto* p = proc.param (index, "tail");
+                p->beginChangeGesture(); p->setValueNotifyingHost (p->convertTo0to1 ((float) (r - 20))); p->endChangeGesture();
+                break;
+            }
             case 7:
             {
                 auto d = safe->shownType != oc::FxNone ? OmniChainProcessor::getSlotPatchFolder (safe->shownType) : OmniChainProcessor::getSlotPatchRoot();
@@ -2628,7 +2667,7 @@ void OmniChainPanel::paint (Graphics& g)
 
     g.setColour (ocui::textDim.withAlpha (0.8f));
     g.setFont (Font (11.5f));
-    g.drawText (tr ("Drag a slot header to reorder  |  right-click a header for effect patches, a knob for modulation  |  drop .nam / .wav / presets onto the window"),
+    g.drawText (tr ("Drag a slot header to reorder  |  right-click a header for patches / kill dry / tails, a knob for modulation  |  drop .nam / .wav / presets onto the window"),
                 200, getHeight() - 22, getWidth() - 240, 16, Justification::centred);
 }
 

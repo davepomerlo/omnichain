@@ -106,7 +106,7 @@ Free running in Hz, or locked to the tempo (one cycle per division; Steps: one s
 The knob this modulator moves (you can also right-click any knob)	このモジュレーターが動かすノブ（ノブを右クリックしても設定できます）
 Modulation: LFOs, an envelope follower, step sequences and random movement for any knob	モジュレーション: LFO、エンベロープフォロワー、ステップシーケンス、ランダムで好きなノブを動かします
 Live view: big tiles to switch effects, snapshots and presets on stage	ライブビュー: ステージ向けの大きなタイルでエフェクト、スナップショット、プリセットを切り替え
-Drag a slot header to reorder  |  right-click a header for effect patches, a knob for modulation  |  drop .nam / .wav / presets onto the window	スロットの見出しをドラッグで並べ替え  |  見出しの右クリックでエフェクトパッチ、ノブの右クリックでモジュレーション  |  .nam / .wav / プリセットはウィンドウにドロップ
+Drag a slot header to reorder  |  right-click a header for patches / kill dry / tails, a knob for modulation  |  drop .nam / .wav / presets onto the window	スロットの見出しをドラッグで並べ替え  |  見出しの右クリックでパッチ / キルドライ / 余韻、ノブの右クリックでモジュレーション  |  .nam / .wav / プリセットはウィンドウにドロップ
 Undo the last change (Ctrl+Z / Cmd+Z)	直前の変更を元に戻す（Ctrl+Z / Cmd+Z）
 Redo (Ctrl+Shift+Z or Ctrl+Y)	やり直す（Ctrl+Shift+Z または Ctrl+Y）
 A/B compare: sound A	A/B比較: サウンドA
@@ -343,3 +343,17 @@ Import # new downloads from %1	%1 から新しいダウンロードを # 個読�
 No new captures in %1 yet	%1 にはまだ新しいキャプチャがありません
 Install it now from %1 (in your %2)	%2 にある %1 から今すぐインストール
 Cancel MIDI learn (%1)	MIDIラーンを中止（%1）
+Kill dry (effect only, no dry signal)	キルドライ（エフェクト音のみ、原音なし）
+When switched off	オフにしたとき
+Use the global setting	全体の設定に従う
+trails	余韻を残す
+cut	カット
+Trails: let the tail ring out	トレイル：余韻を最後まで鳴らす
+Hard cut: stop at once	ハードカット：すぐに止める
+(DRY OFF)	（原音オフ）
+Kill dry is on: only the effect passes this slot, Mix sets its level.	キルドライ オン：このスロットはエフェクト音だけを通し、Mixはその音量になります。
+Wet / dry balance of this effect.	このエフェクトのウェット／ドライのバランス。
+Switching it off lets the tail ring out.	オフにしても余韻は最後まで鳴ります。
+Switching it off cuts the tail at once.	オフにすると余韻もすぐに止まります。
+Switching it off follows More > Delay & reverb trails after bypass.	オフにしたときの余韻は「その他 > バイパス後もディレイとリバーブの余韻を残す」に従います。
+Right-click the slot header to change.	変更するにはスロットの見出しを右クリック。

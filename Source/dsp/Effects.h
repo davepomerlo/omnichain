@@ -145,5 +145,6 @@ public:
 };
 
 std::unique_ptr<Effect> createEffect (int type);
+bool typeHasTails (int type);                // wet-only effect that can ring out after bypass (delays, reverbs)
 std::unique_ptr<Effect> createNamEffect();   // NamEffect.cpp
 } // namespace oc

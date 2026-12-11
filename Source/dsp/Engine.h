@@ -22,6 +22,8 @@ struct SlotParamRefs
     std::atomic<float>* bypass = nullptr;  // 0 / 1
     std::atomic<float>* mix = nullptr;     // 0..100 %
     std::atomic<float>* level = nullptr;   // dB
+    std::atomic<float>* killDry = nullptr; // 0 / 1: no dry signal through this slot while it is on (Mix sets the effect level)
+    std::atomic<float>* tailMode = nullptr; // choice: 0 follow the global trails setting, 1 trails (ring out), 2 hard cut
     std::atomic<float>* p[kParamsPerSlot] = {};  // normalised 0..1
 };
 
@@ -54,7 +56,8 @@ public:
     float takeInPeak()  { return inPeak.exchange (0.0f); }
     float takeOutPeak() { return outPeak.exchange (0.0f); }
     double getSampleRate() const { return sr; }
-    std::atomic<bool> trails { true };   // delays / reverbs ring out after bypass instead of being cut
+    std::atomic<bool> trails { true };   // delays / reverbs ring out after bypass instead of being cut (slots set to "Global")
+    enum TailMode { TailGlobal = 0, TailTrails, TailCut };
 
     // Modulators: LFO / envelope follower / 8-step sequencer / random, each moving up to two knobs anywhere in the chain.
     static constexpr int kNumMods = 4, kModTargets = 2;
@@ -88,7 +91,7 @@ private:
         std::atomic<int> activeType { 0 };
         std::atomic<uint32_t> activeResVer { 0 };
         float fade = 0.0f, byp = 1.0f;
-        Smooth mix, lvl;
+        Smooth mix, lvl, kd;                 // kd: kill dry, 0..1 (glides so switching it doesn't click)
         float frozen[kParamsPerSlot] = {};
         bool wasIdle = true, snap = true;
         bool tailLive = false; int tailQuiet = 0;   // trails: still ringing after bypass?
