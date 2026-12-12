@@ -341,7 +341,7 @@ private:
     void timerCallback() override;
     void tap();
     OmniChainProcessor& proc;
-    juce::TextButton audioBtn { "Audio settings" }, inputBtn { "Input" }, folderBtn { "Recordings" }, midiBtn { "MIDI" };
+    juce::TextButton audioBtn { "Audio settings" }, inputBtn { "Input" }, inModeBtn { "Mono 1" }, folderBtn { "Recordings" }, midiBtn { "MIDI" };
     RCButton tapBtn { "Tap" }, metroBtn { "Metronome" }, tunerBtn { "Tuner" }, recBtn { "Record" };
     juce::Slider bpm, metroVol;
     juce::Label recTime;

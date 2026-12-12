@@ -110,6 +110,11 @@ public:
     std::atomic<float> hostlessBpm { 120.0f };   // tempo used when the host gives none (standalone app)
     std::atomic<bool> hostHasTempo { false };
     std::atomic<int> quality { 3 };               // 0 Eco, 1 High, 2 Ultra, 3 Auto (High live, Ultra when rendering)
+    // Which input channels feed the chain. A guitar in input 1 of a 2-input interface must reach both ears,
+    // and the empty input 2 (just hiss) must not. Saved with the project / app, never with presets.
+    enum InputMode { InMono1 = 0, InMono2, InMonoMix, InStereo, NumInputModes };
+    std::atomic<int> inputMode { InMono1 };
+    static juce::String inputModeName (int mode);
 
     // ---- MIDI footswitches / pedals (standalone app and OmniChain MIDI) ----
     MidiMap midiMap;
