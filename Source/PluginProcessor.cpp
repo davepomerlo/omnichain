@@ -150,6 +150,18 @@ void OmniChainProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& m
     currentBpm.store ((float) ctx.bpm, std::memory_order_relaxed);
 
     float* L = buffer.getWritePointer (0);
+    if (numIn >= 2 && numOut >= 2)
+    {
+        float* inR = buffer.getWritePointer (1);
+        switch (inputMode.load (std::memory_order_relaxed))
+        {
+            case InMono1:   FloatVectorOperations::copy (inR, L, n); break;
+            case InMono2:   FloatVectorOperations::copy (L, inR, n); break;
+            case InMonoMix: FloatVectorOperations::add (L, inR, n); FloatVectorOperations::multiply (L, 0.5f, n);
+                            FloatVectorOperations::copy (inR, L, n); break;
+            default: break;   // stereo: both inputs as they come
+        }
+    }
     const bool tuning = tunerOn.load (std::memory_order_relaxed);
     if (tuning)
     {
@@ -220,6 +232,17 @@ void OmniChainProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& m
     else metroBeat = -1;
 }
 
+String OmniChainProcessor::inputModeName (int mode)
+{
+    switch (mode)
+    {
+        case InMono1:   return "Mono: input 1 / left";
+        case InMono2:   return "Mono: input 2 / right";
+        case InMonoMix: return "Mono: inputs 1 + 2 mixed";
+        default:        return "Stereo: both inputs";
+    }
+}
+
 AudioProcessorEditor* OmniChainProcessor::createEditor() { return new OmniChainEditor (*this); }
 
 // ------------------------------------------------------------------ programs
@@ -249,6 +272,7 @@ void OmniChainProcessor::getStateInformation (MemoryBlock& destData)
     state.setProperty ("trails", engine.trails.load(), nullptr);
     state.setProperty ("program", currentProgram, nullptr);
     state.setProperty ("quality", quality.load(), nullptr);
+    state.setProperty ("inputMode", inputMode.load(), nullptr);
     // the other A/B compare slot travels with the project (the active one is simply the current sound)
     for (int k = 0; k < 2; ++k)
         if (k != abActive && abSlots[k].isValid())
@@ -276,6 +300,9 @@ void OmniChainProcessor::setStateInformation (const void* data, int sizeInBytes)
             metronomeVol = (float) (double) apvts.state.getProperty ("metronomeVol", 0.5);
             engine.trails = (bool) apvts.state.getProperty ("trails", true);
             quality = jlimit (0, 3, (int) apvts.state.getProperty ("quality", 3));
+            // projects from before v2.9 played both inputs in stereo; keep that in a DAW so their sound doesn't change.
+            // The app is for playing a guitar, so it starts in mono there (the 2i2's input 2 hiss in the right ear).
+            inputMode = jlimit (0, (int) NumInputModes - 1, (int) apvts.state.getProperty ("inputMode", isStandalone() ? (int) InMono1 : (int) InStereo));
             pushRoutingToEngine();
             pushModsToEngine();
             activeSnap = snapParamIndex();

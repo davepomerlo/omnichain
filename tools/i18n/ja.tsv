@@ -371,3 +371,15 @@ Switching it off lets the tail ring out.	オフにしても余韻は最後まで
 Switching it off cuts the tail at once.	オフにすると余韻もすぐに止まります。
 Switching it off follows More > Delay & reverb trails after bypass.	オフにしたときの余韻は「その他 > バイパス後もディレイとリバーブの余韻を残す」に従います。
 Right-click the slot header to change.	変更するにはスロットの見出しを右クリック。
+Input channels: %1	入力チャンネル: %1
+Which inputs feed OmniChain	OmniChainに送る入力
+Mono: input 1 / left	モノラル: 入力1 / 左
+Mono: input 2 / right	モノラル: 入力2 / 右
+Mono: inputs 1 + 2 mixed	モノラル: 入力1と2をミックス
+Stereo: both inputs	ステレオ: 両方の入力
+Guitar or mic in one input: choose that input, it plays in both ears	ギターやマイクを1つの入力につないだら、その入力を選ぶと両耳から聞こえます
+Stereo: keyboards, stereo pedals, a stereo track	ステレオ: キーボード、ステレオのペダル、ステレオトラック
+Mono 1	モノ1
+Mono 2	モノ2
+Mono 1+2	モノ1+2
+Which inputs feed OmniChain. A guitar in input 1: Mono input 1, so you hear it in both ears.	OmniChainに送る入力。ギターが入力1なら「モノ1」で両耳から聞こえます。

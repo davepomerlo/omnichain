@@ -2044,8 +2044,31 @@ void TunerOverlay::paint (Graphics& g)
 }
 
 // =====================================================================================
+// The input-channel choice, in More and on the app's toolbar
+static void addInputModeItems (PopupMenu& m, OmniChainProcessor& proc, int firstId)
+{
+    const int cur = proc.inputMode.load();
+    m.addSectionHeader ("Which inputs feed OmniChain");
+    for (int k = 0; k < OmniChainProcessor::NumInputModes; ++k)
+        m.addItem (firstId + k, OmniChainProcessor::inputModeName (k), true, cur == k);
+    m.addItem (-1, "Guitar or mic in one input: choose that input, it plays in both ears", false);
+    m.addItem (-1, "Stereo: keyboards, stereo pedals, a stereo track", false);
+}
+
 StandaloneBar::StandaloneBar (OmniChainProcessor& p) : proc (p)
 {
+    addAndMakeVisible (inModeBtn);
+    inModeBtn.setTooltip ("Which inputs feed OmniChain. A guitar in input 1: Mono input 1, so you hear it in both ears.");
+    inModeBtn.onClick = [this]
+    {
+        PopupMenu m;
+        addInputModeItems (m, proc, 1);
+        SafePointer<StandaloneBar> safe (this);
+        m.showMenuAsync (PopupMenu::Options().withTargetComponent (&inModeBtn), [safe] (int r)
+        {
+            if (safe != nullptr && r >= 1 && r <= OmniChainProcessor::NumInputModes) safe->proc.inputMode = r - 1;
+        });
+    };
     for (auto* b : { (Button*) &audioBtn, (Button*) &inputBtn, (Button*) &tapBtn, (Button*) &metroBtn, (Button*) &tunerBtn, (Button*) &recBtn, (Button*) &folderBtn, (Button*) &midiBtn }) addAndMakeVisible (*b);
     midiBtn.setTooltip ("MIDI footswitches and expression pedals: see and change your mappings. To map: right-click any knob or button.");
     midiBtn.onClick = [this] { SafePointer<StandaloneBar> safe (this); showMidiMenu (proc, &midiBtn, [safe] { if (safe != nullptr) safe->audioBtn.triggerClick(); }); };
@@ -2174,6 +2197,11 @@ void StandaloneBar::timerCallback()
         inputBtn.setButtonText (live ? "Input: on" : "Input: muted");
     }
    #endif
+    {
+        const int im = proc.inputMode.load();
+        inModeBtn.setButtonText (im == OmniChainProcessor::InMono1 ? "Mono 1" : im == OmniChainProcessor::InMono2 ? "Mono 2"
+                               : im == OmniChainProcessor::InMonoMix ? "Mono 1+2" : "Stereo");   // "Stereo" stays English: knobs share that name
+    }
     tunerBtn.setToggleState (proc.tunerOn.load(), dontSendNotification);
     recBtn.setToggleState (proc.isRecording(), dontSendNotification);
     recBtn.setButtonText (proc.isRecording() ? "Stop" : "Record");
@@ -2201,8 +2229,9 @@ void StandaloneBar::resized()
 {
     auto r = getLocalBounds().reduced (8, 6);
     audioBtn.setBounds (r.removeFromLeft (120)); r.removeFromLeft (8);
-    inputBtn.setBounds (r.removeFromLeft (112)); r.removeFromLeft (22);
-    bpm.setBounds (r.removeFromLeft (210)); r.removeFromLeft (6);
+    inputBtn.setBounds (r.removeFromLeft (112)); r.removeFromLeft (4);
+    inModeBtn.setBounds (r.removeFromLeft (76)); r.removeFromLeft (10);
+    bpm.setBounds (r.removeFromLeft (140)); r.removeFromLeft (6);
     tapBtn.setBounds (r.removeFromLeft (52)); r.removeFromLeft (22);
     metroBtn.setBounds (r.removeFromLeft (96)); r.removeFromLeft (6);
     metroVol.setBounds (r.removeFromLeft (90)); r.removeFromLeft (22);
@@ -2445,6 +2474,11 @@ void OmniChainPanel::showMoreMenu()
         q.addItem (43, "Auto: High while playing, Ultra when your DAW renders", true, cur == 3);
         m.addSubMenu ("Sound quality", q);
     }
+    {
+        PopupMenu in;
+        addInputModeItems (in, proc, 60);
+        m.addSubMenu (oc_i18n::trf ("Input channels: %1", { tr (OmniChainProcessor::inputModeName (proc.inputMode.load())) }), in);
+    }
     m.addItem (9, "Delay & reverb trails after bypass", true, proc.getTrails());
     m.addItem (10, "NAM: run A2 captures at their Lite size (less CPU)", true, OmniChainProcessor::getNamLight());
     m.addItem (11, oc_i18n::trf ("Downloads folder to watch for captures: %1...", { OmniChainProcessor::getInboxFolder().getFileName() }));
@@ -2532,6 +2566,7 @@ void OmniChainPanel::showMoreMenu()
             }
             case 9: pr.setTrails (! pr.getTrails()); break;
             case 40: case 41: case 42: case 43: pr.quality = r - 40; break;
+            case 60: case 61: case 62: case 63: pr.inputMode = r - 60; break;
             case 10: pr.setNamLight (! OmniChainProcessor::getNamLight()); break;
             case 12: OmniChainProcessor::getLibraryFolder().startAsProcess(); break;
             case 15: oc_t3k::setEnabled (! oc_t3k::isEnabled()); break;

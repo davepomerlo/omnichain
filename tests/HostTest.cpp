@@ -1211,6 +1211,64 @@ int main (int argc, char** argv)
             CHECK (! noKey.start (true, {}, done, why) && why.isNotEmpty() && ! oc_t3k::isBuiltIn() && ! oc_t3k::isEnabled(), "no key: the feature stays off");
     }
 
+    // input channels: a guitar in input 1 of a 2-input interface plays in both ears, the empty input 2 (hiss) doesn't
+    {
+        OmniChainProcessor ip;
+        ip.setPlayConfigDetails (2, 2, sr, bs);
+        ip.prepareToPlay (sr, bs);
+        CHECK (ip.inputMode.load() == OmniChainProcessor::InMono1, "new instances start with mono input 1");
+        for (int s = 0; s < oc::kNumSlots; ++s) ip.param (s, "byp")->setValueNotifyingHost (1.0f);
+        Random rng (7);
+        // returns the largest difference of each output from input 1 (guitar) and from input 2 (hiss)
+        auto run = [&] (int mode, float& outLvsGtr, float& outRvsGtr, float& outLvsHiss, float& outRvsHiss)
+        {
+            ip.inputMode = mode;
+            AudioBuffer<float> b (2, bs); MidiBuffer mb;
+            for (int k = 0; k < 60; ++k)
+            {
+                AudioBuffer<float> in (2, bs);
+                for (int i = 0; i < bs; ++i)
+                {
+                    in.setSample (0, i, 0.3f * std::sin (0.05f * float (k * bs + i)));
+                    in.setSample (1, i, 0.01f * (rng.nextFloat() * 2.0f - 1.0f));
+                }
+                b.makeCopyOf (in);
+                ip.processBlock (b, mb);
+                if (k < 40) continue;    // let bypass ramps settle
+                outLvsGtr = outRvsGtr = outLvsHiss = outRvsHiss = 0.0f;
+                for (int i = 0; i < bs; ++i)
+                {
+                    outLvsGtr  = jmax (outLvsGtr,  std::abs (b.getSample (0, i) - in.getSample (0, i)));
+                    outRvsGtr  = jmax (outRvsGtr,  std::abs (b.getSample (1, i) - in.getSample (0, i)));
+                    outLvsHiss = jmax (outLvsHiss, std::abs (b.getSample (0, i) - in.getSample (1, i)));
+                    outRvsHiss = jmax (outRvsHiss, std::abs (b.getSample (1, i) - in.getSample (1, i)));
+                }
+            }
+        };
+        float a, b2, c, d; const float tol = 1.0e-3f;
+        run (OmniChainProcessor::InMono1, a, b2, c, d);
+        CHECK (a < tol && b2 < tol, "mono input 1: the guitar plays in both ears");
+        run (OmniChainProcessor::InMono2, a, b2, c, d);
+        CHECK (c < tol && d < tol, "mono input 2: input 2 plays in both ears");
+        run (OmniChainProcessor::InStereo, a, b2, c, d);
+        CHECK (a < tol && d < tol && b2 > 0.1f, "stereo: each input stays on its own side");
+        run (OmniChainProcessor::InMonoMix, a, b2, c, d);
+        CHECK (a > 0.05f && a < 0.2f && std::abs (a - b2) < tol, "mono 1+2: both inputs mixed into both ears");
+
+        ip.inputMode = OmniChainProcessor::InMono2;
+        MemoryBlock mbk; ip.getStateInformation (mbk);
+        OmniChainProcessor ip2; ip2.setStateInformation (mbk.getData(), (int) mbk.getSize());
+        CHECK (ip2.inputMode.load() == OmniChainProcessor::InMono2, "the input choice is saved with the project");
+        auto xml = AudioProcessor::getXmlFromBinary (mbk.getData(), (int) mbk.getSize());
+        xml->removeAttribute ("inputMode");
+        MemoryBlock old; AudioProcessor::copyXmlToBinary (*xml, old);
+        ip2.setStateInformation (old.getData(), (int) old.getSize());
+        CHECK (ip2.inputMode.load() == OmniChainProcessor::InStereo, "projects from before the input choice stay stereo in a DAW");
+        ip2.inputMode = OmniChainProcessor::InMono1;
+        ip2.setCurrentProgram (1);
+        CHECK (ip2.inputMode.load() == OmniChainProcessor::InMono1, "loading a preset keeps the input choice");
+    }
+
     std::printf ("\n%s (%d failures)\n", failures ? "FAILED" : "ALL HOST TESTS OK", failures);
     return failures ? 1 : 0;
 }
