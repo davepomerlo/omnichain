@@ -520,7 +520,7 @@ void SlotCard::refresh()
                                             : "Pick from the factory library or your own files, browse TONE3000, or import downloads (you can also drag a file onto this slot)");
         }
         int sev = 0;
-        const auto txt = proc.getSlotFileText (index, sev);
+        const auto txt = t3kStatus.isNotEmpty() ? t3kStatus : proc.getSlotFileText (index, sev);
         if (txt != shownFileText)
         {
             shownFileText = txt;
@@ -740,6 +740,11 @@ void SlotCard::showLoadMenu()
     const int waiting = editor.getNewDownloadCount();
     m.addSectionHeader ("TONE3000: download by hand, play offline");
     m.addItem (4, "Browse TONE3000 (opens your browser)");
+    if (oc_t3k::isEnabled())
+    {
+        if (proc.getTone3000().isBusy()) m.addItem (31, "Stop waiting for TONE3000");
+        else m.addItem (30, nam ? "Pick a capture on TONE3000 and download it here..." : "Pick an IR on TONE3000 and download it here...");
+    }
     if (waiting > 0)
     {
         m.addItem (5, oc_i18n::trf ("Import " + String (waiting) + " new download" + (waiting == 1 ? "" : "s") + " from %1", { OmniChainProcessor::getInboxFolder().getFileName() }));
@@ -798,6 +803,8 @@ void SlotCard::showLoadMenu()
         else if (r == 3) safe->openImportChooser();
         else if (r == 4) URL (nam ? "https://www.tone3000.com/neural-amp-modeler" : "https://www.tone3000.com").launchInDefaultBrowser();
         else if (r == 5) safe->importInbox();
+        else if (r == 30) safe->pickFromTone3000();
+        else if (r == 31) { safe->proc.getTone3000().cancel(); safe->t3kStatus = {}; }
         else if (r == 7) { OmniChainProcessor::markDownloadsSeen (safe->editor.getNewDownloads()); safe->editor.rescanDownloads(); }
         else if (isPositiveAndBelow (r - 100, safe->libraryFiles.size())) safe->proc.loadSlotFile (safe->index, safe->libraryFiles[r - 100]);
     });
@@ -863,6 +870,44 @@ void SlotCard::importInbox()
     if (added.size() - nNam > 0) msg << (added.size() - nNam) << " IR" << (added.size() - nNam == 1 ? "" : "s") << " in Load > Your IRs. ";
     msg << "Loaded \"" << pick.getFileName() << "\". They're on your computer now, so they work offline. Your downloads were left where they are.";
     AlertWindow::showMessageBoxAsync (MessageBoxIconType::InfoIcon, tr ("Imported " + String (added.size()) + (added.size() == 1 ? " file" : " files")), msg, "OK", this);
+}
+
+void SlotCard::pickFromTone3000()
+{
+    const bool nam = proc.getSlotType (index) == oc::FxNam;
+    const int slot = index, type = proc.getSlotType (index);
+    auto* p = &proc;     // the picker belongs to the processor, so p outlives every callback it makes
+    SafePointer<SlotCard> safe (this);
+    String why;
+    const bool started = proc.getTone3000().start (nam,
+        [safe] (const String& s) { if (safe != nullptr) safe->t3kStatus = s; },
+        [p, slot, type, safe] (const oc_t3k::Result& r)
+        {
+            if (safe != nullptr) safe->t3kStatus = {};
+            File pick;
+            for (auto& f : r.files)
+                if (type == oc::FxNam ? OmniChainProcessor::isNamFile (f) : OmniChainProcessor::isIrFile (f)) { pick = f; break; }
+            if (pick != File() && p->getSlotType (slot) == type) p->loadSlotFile (slot, pick);
+            if (safe == nullptr || r.canceled) return;
+            String msg;
+            if (r.ok)
+            {
+                msg << (r.files.size() == 1 ? oc_i18n::trf ("Downloaded \"%1\" from TONE3000.", { r.toneTitle })
+                                            : oc_i18n::trf ("Downloaded \"%1\" from TONE3000 (%2 files).", { r.toneTitle, String (r.files.size()) })) << "\n\n";
+                if (pick != File()) msg << tr ("The first one is loaded.") << " ";
+                msg << tr ("They're in Load > Your captures / Your IRs > TONE3000, sorted by type, and work offline from now on.");
+                if (r.message.isNotEmpty()) msg << "\n\n" << r.message;
+            }
+            else msg << r.message << "\n\n" << tr ("You can still download it by hand in your browser; OmniChain picks it up from your Downloads folder.");
+            AlertWindow::showMessageBoxAsync (r.ok ? MessageBoxIconType::InfoIcon : MessageBoxIconType::WarningIcon,
+                                              r.ok ? r.toneTitle : tr ("TONE3000 download didn't work"), msg, "OK", safe);
+        }, why);
+    if (! started)
+    {
+        AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, tr ("TONE3000 download didn't work"), why, "OK", this);
+        return;
+    }
+    t3kStatus = tr ("Waiting for you to pick a tone on TONE3000 (in your browser)...");
 }
 
 void SlotCard::openImportChooser()
@@ -2403,6 +2448,8 @@ void OmniChainPanel::showMoreMenu()
     m.addItem (9, "Delay & reverb trails after bypass", true, proc.getTrails());
     m.addItem (10, "NAM: run A2 captures at their Lite size (less CPU)", true, OmniChainProcessor::getNamLight());
     m.addItem (11, oc_i18n::trf ("Downloads folder to watch for captures: %1...", { OmniChainProcessor::getInboxFolder().getFileName() }));
+    if (oc_t3k::isBuiltIn())
+        m.addItem (15, "TONE3000: allow downloads inside OmniChain (only when you pick a tone)", true, oc_t3k::isEnabled());
     const auto lib = OmniChainProcessor::getLibraryFolder();
     m.addItem (12, lib.isDirectory() ? "Open the factory library folder" : "Factory library not found: set it up from a NAM slot's Load menu", lib.isDirectory());
     if (proc.usesMidi() && standaloneBar == nullptr)    // OmniChain MIDI in Logic / MainStage (the app has its own MIDI button)
@@ -2487,6 +2534,7 @@ void OmniChainPanel::showMoreMenu()
             case 40: case 41: case 42: case 43: pr.quality = r - 40; break;
             case 10: pr.setNamLight (! OmniChainProcessor::getNamLight()); break;
             case 12: OmniChainProcessor::getLibraryFolder().startAsProcess(); break;
+            case 15: oc_t3k::setEnabled (! oc_t3k::isEnabled()); break;
             case 11:
                 safe->chooser = std::make_unique<FileChooser> ("Folder where your browser saves downloads", OmniChainProcessor::getInboxFolder());
                 safe->chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectDirectories, [safe] (const FileChooser& fc)

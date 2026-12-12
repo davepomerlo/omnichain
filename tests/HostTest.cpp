@@ -1126,6 +1126,91 @@ int main (int argc, char** argv)
         CHECK (withDry > 0.4f && noDry < 1.0e-3f, "kill dry removes the dry signal in the plugin");
     }
 
+    // ---- optional TONE3000 picker. Offline: a fake browser answers on the loopback address; nothing reaches the internet.
+    {
+        using oc_t3k::Callback; using oc_t3k::Pkce; using oc_t3k::Picker; using oc_t3k::authorizeUrl;
+        using oc_t3k::gearFolderName; using oc_t3k::safeName; using oc_t3k::destinationFolder;
+        const auto cb = Callback::parse ("/callback?code=abc%2B1&state=s_1&tone_id=42");
+        CHECK (cb.code == "abc+1" && cb.state == "s_1" && cb.toneId == "42" && ! cb.canceled, "TONE3000 callback parses");
+        CHECK (Callback::parse ("canceled=true&state=x").canceled, "TONE3000 cancel parses");
+        // RFC 7636 appendix B test vector
+        CHECK (Pkce::challengeFor ("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk") == "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", "PKCE S256 challenge");
+        const auto pk = Pkce::generate(), pk2 = Pkce::generate();
+        CHECK (pk.verifier.length() >= 43 && pk.state.isNotEmpty() && pk.state != pk2.state && pk.verifier != pk2.verifier
+               && pk.verifier.containsOnly ("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"), "PKCE values are random and URL-safe");
+        const auto au = authorizeUrl ("t3k_pub_test", "http://127.0.0.1:5/callback", pk, false).toString (true);
+        CHECK (au.startsWith ("https://www.tone3000.com/api/v1/oauth/authorize?") && au.contains ("prompt=select_tone") && au.contains ("format=ir")
+               && au.contains ("code_challenge_method=S256") && au.contains ("code_challenge=" + pk.challenge), "TONE3000 authorize URL");
+        CHECK (gearFolderName ("pedal") == "Pedals" && gearFolderName ("full-rig") == "Full rigs" && gearFolderName ("amp-cab") == "Full rigs"
+               && gearFolderName ("ir") == "Cabinets" && gearFolderName ("???") == "Other", "TONE3000 gear folders");
+        const auto sn = safeName ("AC/30: \"Top\"? boost.. ");
+        CHECK (! sn.containsAnyOf ("/\\:?\"*<>|") && ! sn.endsWithChar ('.') && sn.isNotEmpty() && safeName ("") == "Untitled", "TONE3000 safe names");
+        const auto tone = JSON::parse (R"({"title":"Klon / Centaur","gear":"pedal","user":{"username":"bob"}})");
+        const auto dest = destinationFolder (tone, true, 7);
+        CHECK (dest.isAChildOf (OmniChainProcessor::getContentFolder (true)) && dest.getParentDirectory().getFileName() == "Pedals"
+               && dest.getParentDirectory().getParentDirectory().getFileName() == "TONE3000" && dest.getFileName().endsWith (" - bob"),
+               "TONE3000 downloads go to Documents > OmniChain NAM Models > TONE3000 > Pedals");
+        CHECK (destinationFolder (tone, false, 7).isAChildOf (OmniChainProcessor::getContentFolder (false)), "TONE3000 IRs go to OmniChain IRs");
+
+        auto hit = [] (int port, const String& target)
+        {
+            StreamingSocket s;
+            if (! s.connect ("127.0.0.1", port, 2000)) return String ("no connection");
+            const String req = "GET " + target + " HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n";
+            s.write (req.toRawUTF8(), (int) req.getNumBytesAsUTF8());
+            MemoryOutputStream out; char b[4096];
+            for (;;) { if (s.waitUntilReady (true, 3000) != 1) break; const int n = s.read (b, (int) sizeof (b), false); if (n <= 0) break; out.write (b, (size_t) n); }
+            return out.toString();
+        };
+        auto param = [] (const URL& u, const String& k) { const int i = u.getParameterNames().indexOf (k); return i >= 0 ? u.getParameterValues()[i] : String(); };
+
+        Picker picker;
+        picker.clientIdOverride = "t3k_pub_test";
+        URL opened;
+        picker.openUrl = [&] (const URL& u) { opened = u; };
+        oc_t3k::Result res; int calls = 0;
+        auto done = [&] (const oc_t3k::Result& r) { res = r; ++calls; };
+        auto waitDone = [&] { for (int i = 0; i < 100 && calls == 0; ++i) MessageManager::getInstance()->runDispatchLoopUntil (50); };
+        String why;
+        CHECK (picker.start (true, {}, done, why) && picker.isBusy(), "TONE3000 picker starts");
+        const URL redirect (param (opened, "redirect_uri"));
+        const int port = redirect.getPort();
+        CHECK (redirect.getDomain() == "127.0.0.1" && port > 0 && param (opened, "format") == "nam" && param (opened, "client_id") == "t3k_pub_test",
+               "picker opens TONE3000 with a loopback return address");
+        CHECK (hit (port, "/favicon.ico").startsWith ("HTTP/1.1 404"), "loopback ignores other paths");
+        CHECK (hit (port, "/callback?state=forged&code=x&tone_id=1").startsWith ("HTTP/1.1 400"), "loopback rejects a wrong state");
+        CHECK (picker.isBusy(), "picker keeps waiting after a forged callback");
+        CHECK (hit (port, "/callback?canceled=true&state=" + URL::addEscapeChars (param (opened, "state"), true)).startsWith ("HTTP/1.1 200"), "loopback accepts the real callback");
+        waitDone();
+        CHECK (calls == 1 && res.canceled && ! res.ok && res.files.isEmpty(), "cancelling in the browser downloads nothing");
+        for (int i = 0; i < 40 && picker.isBusy(); ++i) Thread::sleep (25);
+        CHECK (! picker.isBusy() && hit (port, "/callback").startsWith ("no connection"), "nothing listens after the pick");
+
+        calls = 0;
+        CHECK (picker.start (false, {}, done, why), "picker starts again (IRs)");
+        const int port2 = URL (param (opened, "redirect_uri")).getPort();
+        hit (port2, "/callback?error=access_denied&state=" + URL::addEscapeChars (param (opened, "state"), true));
+        waitDone();
+        CHECK (calls == 1 && ! res.ok && ! res.canceled && res.message.contains ("access_denied"), "a TONE3000 error is reported");
+
+        calls = 0;
+        picker.timeoutMs = 300;
+        CHECK (picker.start (true, {}, done, why), "picker starts (timeout)");
+        waitDone();
+        CHECK (calls == 1 && res.canceled, "picker gives up when nothing comes back");
+
+        calls = 0;
+        picker.timeoutMs = 60000;
+        CHECK (picker.start (true, {}, done, why), "picker starts (cancel)");
+        picker.cancel();
+        MessageManager::getInstance()->runDispatchLoopUntil (200);
+        CHECK (calls == 0 && ! picker.isBusy(), "Stop waiting cancels quietly");
+
+        Picker noKey; noKey.openUrl = [] (const URL&) {};
+        if (oc_t3k::clientId().isEmpty())
+            CHECK (! noKey.start (true, {}, done, why) && why.isNotEmpty() && ! oc_t3k::isBuiltIn() && ! oc_t3k::isEnabled(), "no key: the feature stays off");
+    }
+
     std::printf ("\n%s (%d failures)\n", failures ? "FAILED" : "ALL HOST TESTS OK", failures);
     return failures ? 1 : 0;
 }

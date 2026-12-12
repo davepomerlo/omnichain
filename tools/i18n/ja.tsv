@@ -193,6 +193,18 @@ Second impulse response to blend (B)	ブレンドする2つ目のインパルス
 Remove the second IR (B)	2つ目のIR (B) を外す
 Browse TONE3000 (opens your browser)	TONE3000をブラウズ（ブラウザが開きます）
 TONE3000: download by hand, play offline	TONE3000: 手動でダウンロードしてオフラインで使用
+Pick a capture on TONE3000 and download it here...	TONE3000でキャプチャを選んでここにダウンロード...
+Pick an IR on TONE3000 and download it here...	TONE3000でIRを選んでここにダウンロード...
+Stop waiting for TONE3000	TONE3000の待機をやめる
+TONE3000: allow downloads inside OmniChain (only when you pick a tone)	TONE3000: OmniChain内でのダウンロードを許可（トーンを選んだときだけ）
+Downloaded "%1" from TONE3000.	TONE3000から「%1」をダウンロードしました。
+Downloaded "%1" from TONE3000 (%2 files).	TONE3000から「%1」をダウンロードしました（%2ファイル）。
+The first one is loaded.	最初のファイルを読み込みました。
+They're in Load > Your captures / Your IRs > TONE3000, sorted by type, and work offline from now on.	読み込み > 自分のキャプチャ / 自分のIR > TONE3000 に種類別に入っています。これからはオフラインで使えます。
+You can still download it by hand in your browser; OmniChain picks it up from your Downloads folder.	ブラウザで手動ダウンロードすることもできます。OmniChainがダウンロードフォルダから取り込みます。
+TONE3000 download didn't work	TONE3000からのダウンロードに失敗しました
+Waiting for you to pick a tone on TONE3000 (in your browser)...	ブラウザのTONE3000でトーンが選ばれるのを待っています...
+Signing in to TONE3000...	TONE3000にサインイン中...
 Import files by hand (.nam / .wav / .zip)...	ファイルを手動で読み込む（.nam / .wav / .zip）...
 Import captures or impulse responses	キャプチャまたはインパルスレスポンスを読み込む
 Ignore these downloads	これらのダウンロードを無視
