@@ -147,6 +147,8 @@ public:
     void openImportChooser();
     void importFiles (const juce::Array<juce::File>& files);
     void importInbox();
+    void pickFromTone3000();
+    juce::String t3kStatus;   // shown in place of the file name while a TONE3000 download runs
     void installLibraryFrom (const juce::File& src);
     void pickLibrary();
     juce::File libraryZip;

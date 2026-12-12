@@ -225,7 +225,8 @@ GarageBand doesn't host MIDI-controlled effects; use the regular OmniChain there
   3. Choose **Load → Import new downloads**. They're copied into `Documents\OmniChain NAM Models` / `OmniChain IRs`
      and appear under **Load → Your captures / Your IRs**. Your downloads stay where they were.
   * If your browser saves somewhere else, pick that folder under **More → Downloads folder to watch**.
-  * OmniChain only looks at files on your computer. It never connects to TONE3000 or anything else.
+  * OmniChain only looks at files on your computer. It never connects to TONE3000 or anything else, unless you use the
+    optional **Pick a capture on TONE3000** (see *Real amps and cabinets for free* below).
 
 ## New in 2.2
 
@@ -311,6 +312,18 @@ voiced after classic cabinet styles, but they are not recordings of real cabinet
 * **TONE3000** (tone3000.com, formerly ToneHunt): the biggest free library, with hundreds of thousands of NAM captures and cab IRs.
   It needs a free account. Click *Download* on a tone page, then use **Load → Import downloads** in OmniChain (no need to unzip).
   To keep things light, pick the **lite**, **feather** or **nano** size of a capture, or an **A2** capture (OmniChain runs its Lite size).
+* **Pick a capture on TONE3000, right from OmniChain (optional).** In a NAM or IR slot, choose
+  **Load → Pick a capture on TONE3000 and download it here** (or *Pick an IR…*). TONE3000's own tone picker opens in your
+  browser. Sign in there if it asks (on tone3000.com, so OmniChain never sees your password), pick a tone, and OmniChain
+  downloads its files for you and loads the first one. They go into your own folders, sorted by type:
+  `Documents\OmniChain NAM Models\TONE3000\Pedals` (or `Amps`, `Full rigs`, `Outboard`…) and
+  `Documents\OmniChain IRs\TONE3000\Cabinets`, with an *About this tone.txt* that keeps the creator's name, licence and link.
+  The standalone app and every DAW share these folders, and the files play offline from then on.
+  * Nothing goes online until you pick a tone. OmniChain keeps no sign-in: each pick signs in afresh in your browser.
+  * Don't want it? Untick **More → TONE3000: allow downloads inside OmniChain**. Downloading by hand (above) always works.
+  * Please share links to tones rather than the files: each tone belongs to its creator and has its own licence.
+  * Windows and macOS. On Linux, use the browser and **Import downloads**.
+  * Powered by [TONE3000](https://www.tone3000.com). OmniChain is not made or endorsed by TONE3000.
 * Classic free cab IR packs: **God's Cab** (Wilkinson Audio), **Kalthallen Cabs**, the **Origin Effects IR Cab Library**,
   and the **Redwirez** free IR library.
 
@@ -440,6 +453,11 @@ cmake -S . -B build -A x64
 cmake --build build --config Release --target OmniChain_VST3 OmniChain_CLAP OmniChain_Standalone
 # macOS adds OmniChain_AU and OmniChainMIDI_AU (the MIDI-controlled effect), Linux adds OmniChain_LV2
 ```
+
+The optional *Pick a capture on TONE3000* needs a TONE3000 **publishable** key (`t3k_pub_…`, from tone3000.com →
+Settings → API): add `-DOMNICHAIN_TONE3000_CLIENT_ID=t3k_pub_…` to the first `cmake` line. Without one the feature is
+simply left out. CI reads it from the repository variable `TONE3000_CLIENT_ID` (Settings → Secrets and variables →
+Actions → Variables). Never use the secret key (`t3k_cs_…`); the build refuses it.
 
 ### Automatic builds (GitHub Actions)
 

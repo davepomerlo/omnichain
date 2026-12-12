@@ -3,6 +3,7 @@
 #include "MidiMap.h"
 #include "dsp/Engine.h"
 #include "Presets.h"
+#include "Tone3000.h"
 
 // "OmniChain MIDI" is the macOS Audio Unit that Logic Pro and MainStage list as a MIDI-controlled effect (aumf).
 // It is built with MIDI input, so footswitch / pedal mapping works there just as in the standalone app.
@@ -100,6 +101,8 @@ public:
     static void markDownloadsSeen (const juce::Array<juce::File>& files);
     static juce::Array<juce::File> importDownloads (const juce::Array<juce::File>& files);
     juce::File lastFileFolder;
+    // optional "Pick a tone on TONE3000" (browser sign-in, downloads into your Documents folders); idle unless used
+    oc_t3k::Picker& getTone3000() { if (tone3000 == nullptr) tone3000 = std::make_unique<oc_t3k::Picker>(); return *tone3000; }
 
     // ---- standalone-app helpers (also harmless inside a DAW) ----
     bool isStandalone() const { return wrapperType == wrapperType_Standalone; }
@@ -232,6 +235,7 @@ private:
     juce::CriticalSection writerLock;
     std::atomic<juce::AudioFormatWriter::ThreadedWriter*> activeWriter { nullptr };
     std::atomic<juce::int64> recordedSamples { 0 };
+    std::unique_ptr<oc_t3k::Picker> tone3000;     // last member: stopped first when the plugin closes
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (OmniChainProcessor)
 };

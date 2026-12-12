@@ -74,8 +74,23 @@ set(OMNICHAIN_SOURCES
     Source/dsp/NamEffect.cpp
     Source/MidiMap.cpp
     Source/I18n.cpp
+    Source/Tone3000.cpp
     Source/dsp/Engine.cpp)
+
+# Optional "Pick a tone on TONE3000" in NAM / IR slots. It needs a TONE3000 *publishable* key (t3k_pub_..., made in
+# tone3000.com > Settings > API). Publishable keys are meant to ship inside apps; never put a secret key (t3k_cs_...)
+# here. Empty = the feature is left out and slots only offer the browser link + Downloads inbox. CI passes the
+# repository variable TONE3000_CLIENT_ID.
+set(OMNICHAIN_TONE3000_CLIENT_ID "" CACHE STRING "TONE3000 publishable key (empty = no in-plugin TONE3000 downloads)")
+if(OMNICHAIN_TONE3000_CLIENT_ID MATCHES "^t3k_cs_")
+    message(FATAL_ERROR "OMNICHAIN_TONE3000_CLIENT_ID must be the publishable key (t3k_pub_...), not the secret key")
+endif()
+if(NOT OMNICHAIN_TONE3000_CLIENT_ID MATCHES "^[A-Za-z0-9_.-]*$")
+    message(FATAL_ERROR "OMNICHAIN_TONE3000_CLIENT_ID has unexpected characters")
+endif()
+
 set(OMNICHAIN_DEFINES
+    OMNICHAIN_T3K_CLIENT_ID="${OMNICHAIN_TONE3000_CLIENT_ID}"
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
     JUCE_VST3_CAN_REPLACE_VST2=0
@@ -85,7 +100,7 @@ set(OMNICHAIN_DEFINES
 target_sources(OmniChain PRIVATE ${OMNICHAIN_SOURCES})
 target_compile_definitions(OmniChain PUBLIC ${OMNICHAIN_DEFINES})
 target_link_libraries(OmniChain
-    PRIVATE juce::juce_audio_utils nam_core
+    PRIVATE juce::juce_audio_utils juce::juce_cryptography nam_core
     PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_lto_flags juce::juce_recommended_warning_flags)
 
 # macOS: "OmniChain MIDI", a second Audio Unit registered as a MIDI-controlled effect (aumf), so Logic Pro and
@@ -111,7 +126,7 @@ if(APPLE)
     target_sources(OmniChainMIDI PRIVATE ${OMNICHAIN_SOURCES})
     target_compile_definitions(OmniChainMIDI PUBLIC ${OMNICHAIN_DEFINES})
     target_link_libraries(OmniChainMIDI
-        PRIVATE juce::juce_audio_utils nam_core
+        PRIVATE juce::juce_audio_utils juce::juce_cryptography nam_core
         PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_lto_flags juce::juce_recommended_warning_flags)
 endif()
 
@@ -152,11 +167,11 @@ if(OMNICHAIN_TESTS)
     juce_add_console_app(OmniChainHostTest PRODUCT_NAME "OmniChainHostTest")
     juce_generate_juce_header(OmniChainHostTest)
     target_sources(OmniChainHostTest PRIVATE tests/HostTest.cpp
-        Source/PluginProcessor.cpp Source/PluginEditor.cpp Source/Presets.cpp Source/MidiMap.cpp Source/I18n.cpp
+        Source/PluginProcessor.cpp Source/PluginEditor.cpp Source/Presets.cpp Source/MidiMap.cpp Source/I18n.cpp Source/Tone3000.cpp
         Source/dsp/EffectInfo.cpp Source/dsp/Effects.cpp Source/dsp/NamEffect.cpp Source/dsp/Engine.cpp)
     target_compile_definitions(OmniChainHostTest PRIVATE JucePlugin_Name="OmniChain"
         JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_ALSA=0 JUCE_JACK=0 JUCE_MODAL_LOOPS_PERMITTED=1 JUCE_DISPLAY_SPLASH_SCREEN=0)
-    target_link_libraries(OmniChainHostTest PRIVATE juce::juce_audio_utils nam_core juce::juce_recommended_config_flags)
+    target_link_libraries(OmniChainHostTest PRIVATE juce::juce_audio_utils juce::juce_cryptography nam_core juce::juce_recommended_config_flags)
 
     # draws Latin and Japanese text in both languages and checks the letters have the right shapes
     juce_add_console_app(OmniChainFontTest PRODUCT_NAME "OmniChainFontTest")
