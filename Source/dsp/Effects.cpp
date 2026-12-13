@@ -300,6 +300,26 @@ struct DistortionFx final : Effect
 };
 
 // =====================================================================================
+// Speaker cabinet colouring as six biquads: 1x12 Open, 2x12 Brit, 4x12 Modern, 4x10 Tweed, then (v2.9) the bass
+// cabinets 8x10, 1x15 and 4x10 + Horn. Shared by Amp + Cab and Bass Preamp. Returns how many filters to run (0 = off).
+static int designCab (Biquad* cab, int type, double sr)
+{
+    struct F { Biquad::Type t; float f, q, g; };
+    static const F cabs[7][6] = {
+        { { Biquad::HP, 80, 0.7f, 0 }, { Biquad::Peak, 110, 1.5f, 3 }, { Biquad::Peak, 400, 1.0f, -2 }, { Biquad::Peak, 1800, 1.2f, 2 }, { Biquad::LP, 5500, 0.8f, 0 }, { Biquad::LP, 6500, 0.6f, 0 } },
+        { { Biquad::HP, 75, 0.8f, 0 }, { Biquad::Peak, 120, 1.2f, 4 }, { Biquad::Peak, 500, 1.2f, -3 }, { Biquad::Peak, 2500, 1.5f, 4 }, { Biquad::LP, 5000, 0.9f, 0 }, { Biquad::LP, 6000, 0.6f, 0 } },
+        { { Biquad::HP, 70, 0.9f, 0 }, { Biquad::Peak, 100, 1.0f, 5 }, { Biquad::Peak, 600, 0.9f, -5 }, { Biquad::Peak, 3000, 2.0f, 3 }, { Biquad::LP, 4500, 1.0f, 0 }, { Biquad::LP, 5500, 0.6f, 0 } },
+        { { Biquad::HP, 50, 0.7f, 0 }, { Biquad::Peak, 90, 1.0f, 3 }, { Biquad::Peak, 800, 1.0f, -1 }, { Biquad::Peak, 2000, 1.2f, 3 }, { Biquad::LP, 4000, 0.8f, 0 }, { Biquad::LP, 5000, 0.6f, 0 } },
+        // bass cabinets (v2.9): they reach well below a guitar cab, so a 5-string's low B still has its fundamental
+        /* 8x10 Bass        */ { { Biquad::HP, 40, 0.8f, 0 }, { Biquad::Peak, 75, 1.0f, 3 }, { Biquad::Peak, 250, 1.0f, -2 }, { Biquad::Peak, 800, 1.0f, 2 }, { Biquad::Peak, 2500, 1.5f, 3 }, { Biquad::LP, 4500, 0.7f, 0 } },
+        /* 1x15 Bass        */ { { Biquad::HP, 34, 0.9f, 0 }, { Biquad::Peak, 65, 1.0f, 4 }, { Biquad::Peak, 200, 1.0f, 1 }, { Biquad::Peak, 600, 1.0f, -2 }, { Biquad::Peak, 1800, 1.5f, 2 }, { Biquad::LP, 3000, 0.7f, 0 } },
+        /* 4x10 Bass + Horn */ { { Biquad::HP, 38, 0.8f, 0 }, { Biquad::Peak, 90, 1.0f, 2 }, { Biquad::Peak, 400, 1.0f, -3 }, { Biquad::Peak, 3000, 1.2f, 3 }, { Biquad::Peak, 6500, 1.0f, 2 }, { Biquad::LP, 10000, 0.7f, 0 } } };
+    type = std::max (0, std::min (7, type));
+    if (type > 0)
+        for (int k = 0; k < 6; ++k) { const auto& f = cabs[type - 1][k]; cab[k].set (f.t, f.f, f.q, f.g, sr); }
+    return type > 0 ? 6 : 0;
+}
+
 struct AmpFx final : Effect
 {
     struct Voice { float inHP, s1LP, c1HP, s2LP, c2Lo, c2Hi, bassF, midF, trebF, midOff, g1, r1, g2, k2, r2, g3, k3, r3, bias, out; };
@@ -333,18 +353,7 @@ struct AmpFx final : Effect
         for (int c = 0; c < 2; ++c) { inHP[c].reset(); s1LP[c].reset(); c1HP[c].reset(); s2LP[c].reset(); c2HP[c].reset(); sag[c].reset(); os[c].reset(); }
         bass.reset(); mid.reset(); treb.reset(); pres.reset(); for (auto& q : cab) q.reset();
     }
-    void setCab (int type)
-    {
-        struct F { Biquad::Type t; float f, q, g; };
-        static const F cabs[4][6] = {
-            { { Biquad::HP, 80, 0.7f, 0 }, { Biquad::Peak, 110, 1.5f, 3 }, { Biquad::Peak, 400, 1.0f, -2 }, { Biquad::Peak, 1800, 1.2f, 2 }, { Biquad::LP, 5500, 0.8f, 0 }, { Biquad::LP, 6500, 0.6f, 0 } },
-            { { Biquad::HP, 75, 0.8f, 0 }, { Biquad::Peak, 120, 1.2f, 4 }, { Biquad::Peak, 500, 1.2f, -3 }, { Biquad::Peak, 2500, 1.5f, 4 }, { Biquad::LP, 5000, 0.9f, 0 }, { Biquad::LP, 6000, 0.6f, 0 } },
-            { { Biquad::HP, 70, 0.9f, 0 }, { Biquad::Peak, 100, 1.0f, 5 }, { Biquad::Peak, 600, 0.9f, -5 }, { Biquad::Peak, 3000, 2.0f, 3 }, { Biquad::LP, 4500, 1.0f, 0 }, { Biquad::LP, 5500, 0.6f, 0 } },
-            { { Biquad::HP, 50, 0.7f, 0 }, { Biquad::Peak, 90, 1.0f, 3 }, { Biquad::Peak, 800, 1.0f, -1 }, { Biquad::Peak, 2000, 1.2f, 3 }, { Biquad::LP, 4000, 0.8f, 0 }, { Biquad::LP, 5000, 0.6f, 0 } } };
-        nCab = type > 0 ? 6 : 0;
-        if (type > 0)
-            for (int k = 0; k < 6; ++k) { const auto& f = cabs[type - 1][k]; cab[k].set (f.t, f.f, f.q, f.g, sr); }
-    }
+    void setCab (int type) { nCab = designCab (cab, type, sr); }
     void process (float* L, float* R, int n, const float* v, const Context& ctx) override
     {
         for (auto& o : os) o.setStages (osStages (2, ctx.quality, 3));
@@ -2215,19 +2224,20 @@ inline float polyBlep (float t, float dt)
 
 struct SynthFx final : Effect
 {
-    Biquad hp, lp1, lp2; EnvFollower env, envX; Svf filt;
-    double n = 0, lastCross = -1; bool armed = false; float prev = 0;
+    Biquad hp, lp1, lp2; EnvFollower env, envX, pickFast, pickSlow; Svf filt;
+    double n = 0, lastCross = -1; bool armed = false; float prev = 0; int pickHold = 0;
     float fEst = 110.0f, cand = 0.0f, logF = std::log2 (110.0f), ph = 0, amp = 0;
     float lastTrackHz = -1;
     void prepare (double s, int b) override
     {
         Effect::prepare (s, b);
-        hp.set (Biquad::HP, 45.0f, 0.707f, 0, sr);
+        hp.set (Biquad::HP, 24.0f, 0.707f, 0, sr);     // low enough for a 5-string bass's low B (30.9 Hz)
         envX.setup (1.0f, 30.0f, sr);
+        pickFast.setup (0.5f, 15.0f, sr); pickSlow.setup (10.0f, 150.0f, sr);
         lastTrackHz = -1;
         reset();
     }
-    void reset() override { hp.reset(); lp1.reset(); lp2.reset(); env.reset(); envX.reset(); filt.reset(); armed = false; lastCross = -1; n = 0; amp = 0; }
+    void reset() override { hp.reset(); lp1.reset(); lp2.reset(); env.reset(); envX.reset(); pickFast.reset(); pickSlow.reset(); filt.reset(); armed = false; lastCross = -1; n = 0; amp = 0; pickHold = 0; }
     void process (float* L, float* R, int nS, const float* v, const Context&) override
     {
         static const float octs[4] = { -2.0f, -1.0f, 0.0f, 1.0f };
@@ -2236,17 +2246,26 @@ struct SynthFx final : Effect
         const float cutoff = v[2], envAmt = v[3] * 0.01f;
         const float kGlide = 1.0f - std::exp (-1.0f / ((0.001f + v[4] * 0.001f) * float (sr)));
         env.setup (v[5], 80.0f, sr);
-        const float trackHz = clampf (fEst * 2.5f, 150.0f, 1400.0f);
-        if (std::fabs (trackHz - lastTrackHz) > lastTrackHz * 0.1f)
+        // The tracking low-pass follows the note (2.5x its pitch) to hide the overtones. After a new pick it starts low
+        // instead (35 Hz, until two periods agree), so a lower note's fundamental wins over the overtones the last
+        // note's filter let through: a bass's low B has a weaker fundamental than its octave.
+        auto setTrack = [&] (float hz)
         {
-            lp1.set (Biquad::LP, trackHz, 0.6f, 0, sr); lp2.set (Biquad::LP, trackHz, 0.6f, 0, sr);
-            lastTrackHz = trackHz;
-        }
-        const float minP = float (sr) / 1500.0f, maxP = float (sr) / 35.0f;
+            lp1.set (Biquad::LP, hz, 0.6f, 0, sr); lp2.set (Biquad::LP, hz, 0.6f, 0, sr);
+            lastTrackHz = hz;
+        };
+        const float trackHz = clampf (fEst * 2.5f, 90.0f, 1400.0f);
+        if (pickHold <= 0 && std::fabs (trackHz - lastTrackHz) > lastTrackHz * 0.1f) setTrack (trackHz);
+        const float minP = float (sr) / 1500.0f, maxP = float (sr) / 26.0f;
         for (int i = 0; i < nS; ++i, n += 1.0)
         {
             const float m = (L[i] + R[i]) * 0.5f;
             const float e = env.tick (m);
+            {
+                const float pf = pickFast.tick (m), ps = pickSlow.tick (m);
+                if (pickHold > 0) --pickHold;
+                else if (pf > 1.0e-3f && pf > 2.5f * ps + 1.0e-4f) { setTrack (35.0f); lp1.reset(); lp2.reset(); envX.reset(); cand = 0.0f; armed = false; lastCross = -1; pickHold = int (0.15 * sr); }
+            }
             const float x = lp2.tick (lp1.tick (hp.tick (m, 0), 0), 0);
             const float h = envX.tick (x) * 0.3f + 1.0e-5f;    // hysteresis relative to the filtered signal
             if (x < -h) armed = true;
@@ -2260,7 +2279,7 @@ struct SynthFx final : Effect
                     {
                         const float f = float (sr) / per;
                         if (std::fabs (f / fEst - 1.0f) < 0.06f) fEst += 0.5f * (f - fEst);
-                        else if (cand > 0 && std::fabs (f / cand - 1.0f) < 0.04f) fEst = f;   // two agreeing periods = new note
+                        else if (cand > 0 && std::fabs (f / cand - 1.0f) < 0.04f) { fEst = f; pickHold = 0; }   // two agreeing periods = new note
                         cand = f;
                     }
                 }
@@ -3682,6 +3701,7 @@ struct BoostDriveFx final : Effect
 {
     // pre: 0 none, 1 peak, 2 high shelf; preDb grows with Drive from preLo to preHi. g2 > 0 adds a second (stacked) stage.
     // head = clean headroom of a boost (the curve only rounds off peaks above it). split = keep the lows clean (bass).
+    static constexpr float kBassXoverHz = 180.0f;
     struct Mode { float tight; int pre; float preF, preQ, preLo, preHi, gBase, gRange; int k1; float g2; int k2; float bias, toneLP, midF, head, trimLo, trimHi; bool boost, split; };
     static const Mode& mode (int i)
     {
@@ -3699,22 +3719,26 @@ struct BoostDriveFx final : Effect
             /* Bass Drive   */ { 20, 1, 900, 0.7f, 3, 5, 10, 30, 0, 0, 0, 0.0f, 5000, 600, 1.0f, -0.8f, -11.3f, false, true } };
         return t[std::max (0, std::min (9, i))];
     }
-    OnePole split[2], s1[2], s2[2]; DcBlock dc[2]; OsVar os[2];
-    Biquad tight, pre, toneLP, bass, mid, treb;
+    // Bass Drive: a Linkwitz-Riley crossover (two Butterworth stages each side) splits off the lows. Its two halves stay in
+    // phase at every frequency, so the clean lows add to the driven highs instead of cancelling them (v2.8 used a one-pole
+    // split whose halves were 90 degrees apart, and the Tight high-pass turned that into a cancellation around low E).
+    OnePole s1[2], s2[2]; DcBlock dc[2]; OsVar os[2];
+    Biquad tight, pre, toneLP, bass, mid, treb, xLo1, xLo2, xHi1, xHi2;
+    float xoverHz = -1.0f;
     Smooth drive;
     int lastMode = -1; float last[8] = {}; double osr = 0;
     void prepare (double s, int b) override
     {
         Effect::prepare (s, b);
-        for (int c = 0; c < 2; ++c) { dc[c].setup (sr); split[c].setHz (180.0f, sr); }
+        for (int c = 0; c < 2; ++c) dc[c].setup (sr);
         drive.setTime (30.0f, sr);
-        lastMode = -1; osr = 0;
+        lastMode = -1; osr = 0; xoverHz = -1.0f;
         reset();
     }
     void reset() override
     {
-        for (int c = 0; c < 2; ++c) { split[c].reset(); s1[c].reset(); s2[c].reset(); dc[c].reset(); os[c].reset(); }
-        for (auto* q : { &tight, &pre, &toneLP, &bass, &mid, &treb }) q->reset();
+        for (int c = 0; c < 2; ++c) { s1[c].reset(); s2[c].reset(); dc[c].reset(); os[c].reset(); }
+        for (auto* q : { &tight, &pre, &toneLP, &bass, &mid, &treb, &xLo1, &xLo2, &xHi1, &xHi2 }) q->reset();
         drive.reset (-1.0f);
     }
     void process (float* L, float* R, int n, const float* v, const Context& ctx) override
@@ -3731,6 +3755,19 @@ struct BoostDriveFx final : Effect
             toneLP.set (Biquad::LP, M.toneLP, 0.6f, 0, sr);
         }
         if (mch || v[7] != last[7]) tight.set (Biquad::HP, clampf (M.tight * std::exp2 ((v[7] * 0.01f - 0.5f) * 3.0f), 10.0f, 1500.0f), 0.6f, 0, sr);
+        if (M.split)
+        {
+            // in Bass Drive, Tight sets where the clean lows end: 64 Hz at 0, 180 Hz at noon (as before), 510 Hz at full
+            const float xo = clampf (kBassXoverHz * std::exp2 ((v[7] * 0.01f - 0.5f) * 3.0f), 40.0f, 600.0f);
+            if (xo != xoverHz)
+            {
+                const bool first = xoverHz < 0.0f;
+                xLo1.set (Biquad::LP, xo, 0.70710678f, 0, sr); xLo2.set (Biquad::LP, xo, 0.70710678f, 0, sr);
+                xHi1.set (Biquad::HP, xo, 0.70710678f, 0, sr); xHi2.set (Biquad::HP, xo, 0.70710678f, 0, sr);
+                if (first) for (auto* q : { &xLo1, &xLo2, &xHi1, &xHi2 }) q->reset();
+                xoverHz = xo;
+            }
+        }
         if (mch || v[0] != last[0])
         {
             const float pdb = lerp (M.preLo, M.preHi, dr);
@@ -3751,6 +3788,7 @@ struct BoostDriveFx final : Effect
         // boosts get louder with Drive (that's the point); drives keep their level, Level trims both
         const float outG = dbToGain (v[4] + lerp (M.trimLo, M.trimHi, dr)) * (M.boost ? 1.0f : 0.5f);
         const float blend = v[5] * 0.01f;
+        const float lowG = dbToGain (v[4]) / outG;
         float* ch[2] = { L, R };
         float pk = 0.0f;
         for (int i = 0; i < n; ++i)
@@ -3760,8 +3798,8 @@ struct BoostDriveFx final : Effect
             {
                 const float x = ch[c][i];
                 float lowPart = 0.0f, in = x;
-                if (M.split) { lowPart = split[c].lp (x); in = x - lowPart; }
-                const float s = pre.tick (tight.tick (in, c), c) * gain;
+                if (M.split) { lowPart = xLo2.tick (xLo1.tick (x, c), c); in = xHi2.tick (xHi1.tick (x, c), c); }
+                const float s = pre.tick (M.split ? in : tight.tick (in, c), c) * gain;   // the crossover already keeps the lows out
                 float y = os[c].process (s, [&] (float u)
                 {
                     if (M.boost) return clipCurve (M.k1, u * invHead + bias) * head - off * head;
@@ -3771,7 +3809,7 @@ struct BoostDriveFx final : Effect
                 });
                 y = dc[c].tick (y);
                 y = toneLP.tick (y, c);
-                if (M.split) y += lowPart * std::sqrt (gain) * 0.5f;
+                if (M.split) y += lowPart * lowG;                       // clean lows at the input's level (times Level), whatever the Drive
                 y = treb.tick (mid.tick (bass.tick (y, c), c), c);
                 y = y * outG + x * blend;
                 ch[c][i] = y;
@@ -3783,6 +3821,95 @@ struct BoostDriveFx final : Effect
 };
 
 } // namespace
+
+// =====================================================================================
+// Bass Preamp (v2.9): a bass drive / DI in one pedal. A Linkwitz-Riley crossover keeps everything below Low Keep clean;
+// above it Blend mixes the clean highs with a two-stage drive (8x oversampled at High quality). Then a four-band bass EQ
+// and an optional bass cabinet. Its level is matched, so Drive adds grit, not volume; the slot's LEVEL sets the output.
+struct BassPreFx final : Effect
+{
+    Biquad xLo1, xLo2, xHi1, xHi2, preMid, post, bass, lowMid, highMid, treb, cab[6];
+    OnePole interLP[2]; DcBlock dc[2]; OsVar os[2];
+    Smooth drive, blend, trim;
+    int nCab = 0, lastCab = -1; float last[8] = { -1, -1, -1, -1, -1, -1, -1, -1 }; double osr = 0;
+    void prepare (double s, int b) override
+    {
+        Effect::prepare (s, b);
+        for (int c = 0; c < 2; ++c) dc[c].setup (sr);
+        drive.setTime (30.0f, sr); blend.setTime (30.0f, sr); trim.setTime (30.0f, sr);
+        for (auto& x : last) x = -1;
+        lastCab = -1; osr = 0;
+        preMid.set (Biquad::Peak, 900.0f, 0.6f, 5.0f, sr);       // grit: push the mids into the clipper ...
+        post.set (Biquad::LP, 8000.0f, 0.6f, 0, sr);              // ... and take the fizz off after it
+        reset();
+    }
+    void reset() override
+    {
+        for (int c = 0; c < 2; ++c) { interLP[c].reset(); dc[c].reset(); os[c].reset(); }
+        for (auto* q : { &xLo1, &xLo2, &xHi1, &xHi2, &preMid, &post, &bass, &lowMid, &highMid, &treb }) q->reset();
+        for (auto& q : cab) q.reset();
+        drive.reset (-1.0f); blend.reset (-1.0f); trim.reset (-1.0f);
+    }
+    void process (float* L, float* R, int n, const float* v, const Context& ctx) override
+    {
+        for (auto& o : os) o.setStages (osStages (3, ctx.quality));
+        if (const double nosr = sr * os[0].factor(); nosr != osr)
+        {
+            osr = nosr;
+            for (int c = 0; c < 2; ++c) interLP[c].setHz (10000.0f, osr);
+        }
+        if (v[6] != last[6])
+        {
+            const float xo = clampf (v[6], 30.0f, 600.0f);
+            xLo1.set (Biquad::LP, xo, 0.70710678f, 0, sr); xLo2.set (Biquad::LP, xo, 0.70710678f, 0, sr);
+            xHi1.set (Biquad::HP, xo, 0.70710678f, 0, sr); xHi2.set (Biquad::HP, xo, 0.70710678f, 0, sr);
+        }
+        if (v[2] != last[2]) bass.set (Biquad::LowShelf, 80.0f, 0.7f, v[2], sr);
+        if (v[3] != last[3]) lowMid.set (Biquad::Peak, 300.0f, 0.9f, v[3], sr);
+        if (v[4] != last[4]) highMid.set (Biquad::Peak, 1500.0f, 0.9f, v[4], sr);
+        if (v[5] != last[5]) treb.set (Biquad::HighShelf, 4000.0f, 0.7f, v[5], sr);
+        const int cabType = std::max (0, std::min (3, (int) v[7]));
+        if (cabType != lastCab) { nCab = designCab (cab, cabType == 0 ? 0 : 4 + cabType, sr); lastCab = cabType; }
+        for (int k = 0; k < 8; ++k) last[k] = v[k];
+
+        const float dr = clampf (v[0] * 0.01f, 0.0f, 1.0f);
+        const float gDb = 4.0f + dr * 38.0f;
+        drive.tgt = dbToGain (gDb);
+        // the stages saturate, so the drive's level grows less and less with gain: this keeps it near the clean level
+        // for a bass at a usual DI level (measured: within about 1.5 dB from Drive 0 to 100 at -10 dBFS)
+        trim.tgt = dbToGain (-(5.5f + 26.0f * std::tanh (gDb / 26.0f)));
+        blend.tgt = clampf (v[1] * 0.01f, 0.0f, 1.0f);
+        if (drive.cur < 0.0f) drive.reset (drive.tgt);
+        if (blend.cur < 0.0f) blend.reset (blend.tgt);
+        if (trim.cur < 0.0f) trim.reset (trim.tgt);
+        const float bOff = fastTanh (0.12f);
+        float* ch[2] = { L, R };
+        float pk = 0.0f;
+        for (int i = 0; i < n; ++i)
+        {
+            const float g = drive.next(), bl = blend.next(), tr = trim.next();
+            for (int c = 0; c < 2; ++c)
+            {
+                const float x = ch[c][i];
+                const float lo = xLo2.tick (xLo1.tick (x, c), c);
+                const float hi = xHi2.tick (xHi1.tick (x, c), c);
+                float d = os[c].process (preMid.tick (hi, c) * g, [&] (float u)
+                {
+                    float a = fastTanh (u + 0.12f) - bOff;                       // first stage: warm, a little asymmetric
+                    a = interLP[c].lp (a);
+                    return clipCurve (1, a * 2.2f) * 0.75f;                      // second stage: firmer edge
+                });
+                d = post.tick (dc[c].tick (d), c) * tr;
+                float y = lo + hi + bl * (d - hi);                               // blend: clean highs <-> driven highs
+                y = treb.tick (highMid.tick (lowMid.tick (bass.tick (y, c), c), c), c);
+                for (int k = 0; k < nCab; ++k) y = cab[k].tick (y, c);
+                ch[c][i] = y;
+                pk = std::max (pk, std::fabs (y));
+            }
+        }
+        meter = clampf (pk, 0.0f, 1.0f);
+    }
+};
 
 std::unique_ptr<Effect> createEffect (int type)
 {
@@ -3856,6 +3983,7 @@ std::unique_ptr<Effect> createEffect (int type)
         case FxMicroverse: e.reset (new MicroverseFx()); break;
         case FxHeavy:      e.reset (new HeavyFx()); break;
         case FxBoost:      e.reset (new BoostDriveFx()); break;
+        case FxBassPre:    e.reset (new BassPreFx()); break;
         default:           e.reset (new NoneFx()); type = FxNone; break;
     }
     e->type = type;

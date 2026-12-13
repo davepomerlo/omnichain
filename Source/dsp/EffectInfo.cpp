@@ -18,7 +18,8 @@ const float kSyncBeats[]       = { 4.0f, 2.0f, 3.0f, 1.0f, 1.5f, 2.0f / 3.0f, 0.
 static const char* const kOffAuto[]    = { "Off", "Auto" };
 static const char* const kLimModes[]   = { "Limit", "Clip", "Limit+Clip" };
 static const char* const kDistModes[]  = { "Rat", "Muff", "Fuzz Face", "Octave Fuzz", "DS Hard Clip", "HM Chainsaw" };
-static const char* const kCabs[]       = { "Off", "1x12 Open", "2x12 Brit", "4x12 Modern", "4x10 Tweed" };
+// Amp + Cab cabinets. v2.9 added the three bass cabinets at the end (older states are re-mapped in migrateSlot)
+static const char* const kCabs[]       = { "Off", "1x12 Open", "2x12 Brit", "4x12 Modern", "4x10 Tweed", "8x10 Bass", "1x15 Bass", "4x10 Bass + Horn" };
 static const char* const kWahModes[]   = { "Low Pass", "Band Pass", "High Pass", "Band Down" };
 static const char* const kLadderModes[]= { "LP 24", "LP 12", "Band", "High" };
 static const char* const kFlangeSync[] = { "Free", "4 Bars", "2 Bars", "1 Bar", "1/2", "1/4" };
@@ -79,6 +80,7 @@ static const char* const kMicroTime[]  = { "1 bar", "1/2", "1/4", "1/8", "1/8T",
 static const char* const kOffOn[]      = { "Off", "On" };
 static const char* const kHeavyModes[] = { "Crunch", "Lead", "Modern", "Thrash", "Sludge", "Razor" };
 static const char* const kBoostModes[] = { "Clean Boost", "Mid Boost", "Treble Boost", "Fat Boost", "Warm Drive", "Mid Drive", "Crunch", "Hot Drive", "Stacked", "Bass Drive" };
+static const char* const kBassCabs[]   = { "Off", "8x10", "1x15", "4x10 + Horn" };
 static const char* const kGrainPitch[] = { "Unison", "Oct Up", "Oct Down", "Oct Random", "Fifths", "Detune" };
 
 static const EffectInfo kInfos[NumEffectTypes] =
@@ -310,6 +312,10 @@ static const EffectInfo kInfos[NumEffectTypes] =
       { P ("Drive", 0, 100, 40, Lin, "%"), P ("Bass", -12, 12, 0, Lin, "dB"), P ("Mid", -12, 12, 0, Lin, "dB"),
         P ("Treble", -12, 12, 0, Lin, "dB"), P ("Level", -24, 6, 0, Lin, "dB"), P ("Blend", 0, 100, 0, Lin, "%"),
         C ("Mode", kBoostModes, 5), P ("Tight", 0, 100, 50, Lin, "%") } },
+    { FxBassPre, "Bass Preamp", "BASS PRE", CatDrive, 1.0f, "Bass drive and DI: the lows below Low Keep stay clean, Blend mixes in grit above them, then a 4-band bass EQ and a bass cab.",
+      { P ("Drive", 0, 100, 35, Lin, "%"), P ("Blend", 0, 100, 60, Lin, "%"), P ("Bass", -15, 15, 0, Lin, "dB"),
+        P ("Low Mid", -15, 15, 0, Lin, "dB"), P ("High Mid", -15, 15, 0, Lin, "dB"), P ("Treble", -15, 15, 0, Lin, "dB"),
+        P ("Low Keep", 30, 500, 150, Log, "Hz"), C ("Cab", kBassCabs, 1) } },
 };
 
 const EffectInfo& getInfo (int type)

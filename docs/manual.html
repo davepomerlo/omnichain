@@ -76,6 +76,7 @@
     <li><a href="#knobs">Knobs and typing values</a></li>
     <li><a href="#drives">Drives and boosts</a></li>
     <li><a href="#amps">Amps and cabinets</a></li>
+    <li><a href="#bass">Playing bass</a></li>
     <li><a href="#tone3000">TONE3000 captures</a></li>
     <li><a href="#delay">Delay, tap and Twist</a></li>
     <li><a href="#presets">Presets</a></li>
@@ -182,11 +183,11 @@
     <tr><td>Crunch</td><td>Amp-style crunch with more gain.</td></tr>
     <tr><td>Hot Drive</td><td>Higher gain with a brighter, harder edge.</td></tr>
     <tr><td>Stacked</td><td>Two overdrives in a row: creamy sustain for leads.</td></tr>
-    <tr><td>Bass Drive</td><td>Drives the mids and highs but keeps the low end clean. Good for bass.</td></tr>
+    <tr><td>Bass Drive</td><td>Drives the mids and highs but keeps the low end clean and at full level. Good for bass. Here <span class="ui">Tight</span> sets where the clean lows end: 64 Hz at zero, 180 Hz at noon, 510 Hz at full.</td></tr>
   </table>
   <ul>
     <li><span class="ui">Blend</span> mixes your clean signal back in, for more punch and clarity.</li>
-    <li><span class="ui">Tight</span> works like it does on the Heavy Distortion.</li>
+    <li><span class="ui">Tight</span> works like it does on the Heavy Distortion (except in Bass Drive, above).</li>
   </ul>
   <h3>Overdrive and Distortion / Fuzz</h3>
   <p>The original two drives are unchanged, so older presets and projects sound exactly as before.</p>
@@ -195,7 +196,7 @@
 <section id="amps">
   <h2>Amps and cabinets</h2>
   <h3>Amp + Cab</h3>
-  <p>The built-in amp has five voicings and its own cabinet. It's the lightest way to get an amp sound.</p>
+  <p>The built-in amp has five voicings and its own cabinet. It's the lightest way to get an amp sound. Besides the four guitar cabinets, <span class="ui">Cab</span> has three bass cabinets (<em>8x10 Bass</em>, <em>1x15 Bass</em>, <em>4x10 Bass + Horn</em>) that keep a bass's low notes; use them with the <em>Bass Amp</em> voicing.</p>
   <h3>NAM Capture</h3>
   <p>Plays a Neural Amp Modeler capture of a real amp or pedal. Click <span class="ui">Load</span> in the slot: the factory library is sorted into folders (amps by gain, pedals, bass). Your own captures go under <span class="ui">Your captures</span>.</p>
   <ul>
@@ -204,8 +205,28 @@
     <li>A capture of an amp <em>without</em> a cabinet needs a Cab IR Loader after it.</li>
   </ul>
   <h3>Cab IR Loader</h3>
-  <p>Loads a cabinet impulse response (<code>.wav</code>). To blend two microphones or cabinets, choose <span class="ui">Load &gt; Blend a second IR (B)</span>. The <span class="ui">A / B</span> knob blends them, and <span class="ui">Align B</span> lines up the second IR's timing and polarity with the first so they add up instead of cancelling.</p>
+  <p>Loads a cabinet impulse response (<code>.wav</code>). When you load a bass cabinet IR (its name or folder says <em>bass</em>, <em>8x10</em>, <em>1x15</em> and so on), <span class="ui">Low Cut</span> moves from 70 Hz down to 35 Hz so the low notes keep their weight; loading a guitar IR afterwards puts it back. To blend two microphones or cabinets, choose <span class="ui">Load &gt; Blend a second IR (B)</span>. The <span class="ui">A / B</span> knob blends them, and <span class="ui">Align B</span> lines up the second IR's timing and polarity with the first so they add up instead of cancelling.</p>
   <div class="note">If the slot says <em>Needs the OmniChain Library</em>, OmniChain can't find the factory library. Open a NAM slot's <span class="ui">Load</span> menu and use the library items there to point at it or install it from the zip.</div>
+</section>
+
+<section id="bass">
+  <h2>Playing bass</h2>
+  <p>OmniChain works on bass too, down to the low B of a 5- or 6-string. Set the <span class="ui">Input</span> knob so your bass hits the chain about as hard as a guitar would, and start from a preset whose name has <em>Bass</em> in it (the browser's <span class="ui">Bass</span> tag lists them).</p>
+  <h3>Bass Preamp</h3>
+  <p>A bass drive and DI in one effect (Drive &amp; Amp). Everything below <span class="ui">Low Keep</span> stays clean, so the low end never gets muddy or thin; above it, <span class="ui">Blend</span> mixes the clean sound with the drive. Drive is level-matched: it adds grit, not volume. Use the slot's <span class="ui">LEVEL</span> for the output.</p>
+  <ul>
+    <li><span class="ui">Drive</span>: from a warm edge to a modern grind. <span class="ui">Blend</span>: 0% is clean, 100% is all drive above Low Keep.</li>
+    <li><span class="ui">Bass</span> (80 Hz), <span class="ui">Low Mid</span> (300 Hz), <span class="ui">High Mid</span> (1.5 kHz) and <span class="ui">Treble</span> (4 kHz) cut or boost by up to 15 dB.</li>
+    <li><span class="ui">Low Keep</span> (30 to 500 Hz): where the clean lows end. 120 to 200 Hz suits most basses.</li>
+    <li><span class="ui">Cab</span>: <em>8x10</em>, <em>1x15</em> or <em>4x10 + Horn</em> for headphones or straight into your DAW; <em>Off</em> when an amp, NAM capture or Cab IR comes after it.</li>
+  </ul>
+  <h3>More for bass</h3>
+  <ul>
+    <li><span class="ui">Route &gt; Parallel A / B</span> can split by frequency: choose <span class="ui">A: lows, B: highs (crossover)</span>. Path A gets only the lows and path B only the highs, so a fuzz or distortion in path B leaves your low end untouched. See <a href="#routing">Parallel routing</a>.</li>
+    <li>Amp + Cab with the <em>Bass Amp</em> voicing and a bass cabinet, or a bass NAM capture with a bass cab IR.</li>
+    <li>Boost / Drive in <em>Bass Drive</em> mode, the Octaver, the compressors (their <span class="ui">SC Low Cut</span> stops low notes pumping them), the <em>Bass</em> wah and the Envelope Filter.</li>
+    <li>The app's tuner reads down to 26 Hz (low B is 30.9 Hz) at every sample rate, and the Guitar Synth tracks a bass down to low B.</li>
+  </ul>
 </section>
 
 <section id="tone3000">
@@ -274,6 +295,7 @@
     <li>Click the slots between them to put each in path A or path B. Slots show a blue <em>PATH A</em> or orange <em>PATH B</em> tag.</li>
     <li>Set each path's level and pan.</li>
   </ol>
+  <p><span class="ui">Paths get</span> chooses what goes into the two paths: <span class="ui">Everything</span> (the usual), or <span class="ui">A: lows, B: highs (crossover)</span>. With the crossover, path A gets only what is below the frequency you set and path B only what is above it, and with both levels at 0 dB they add back up to your full, unchanged sound. It's the classic bass trick: a clean low end in A and a drive or fuzz on the highs in B. 150 to 250 Hz suits most basses.</p>
   <p>Presets starting with <em>Parallel:</em> are ready-made examples.</p>
 </section>
 
@@ -318,7 +340,7 @@
     <li><span class="ui">Mono 1 / Mono 2 / Mono 1+2 / Stereo</span> (next to Input): which inputs feed OmniChain. Guitar in input 1 of a 2-input interface: <span class="ui">Mono 1</span>, so you hear it in both ears without hiss from the empty input 2. In a DAW the same choice is under <span class="ui">More &gt; Input channels</span>.</li>
     <li><span class="ui">Tempo</span> and <span class="ui">Tap</span>: the tempo for synced effects. Click the number to type one.</li>
     <li><span class="ui">Metronome</span> with its volume (not recorded).</li>
-    <li><span class="ui">Tuner</span>: mutes the output while open.</li>
+    <li><span class="ui">Tuner</span>: mutes the output while open. Reads from a bass's low B (and below) to the top of a guitar.</li>
     <li><span class="ui">Record</span>: saves what you play, with effects, as a WAV in <code>Documents/OmniChain Recordings</code>.</li>
     <li><span class="ui">MIDI</span>: your footswitch mappings.</li>
   </ul>

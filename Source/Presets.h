@@ -23,6 +23,7 @@ struct PresetDef
     int split = -1, merge = 0;
     unsigned lanes = 0;
     float levelA = -3.0f, levelB = -3.0f, panA = 0.0f, panB = 0.0f;
+    float xoverHz = 0.0f;         // > 0: split by frequency (path A = lows, path B = highs)
 };
 
 const std::vector<PresetDef>& getFactoryPresets();

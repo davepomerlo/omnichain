@@ -77,9 +77,12 @@ public:
 
     // Parallel routing: slots [split, merge) run in two paths (bit per slot in 'lanes': 0 = A, 1 = B) that are
     // merged with a level (linear gain) and balance (-1..1) each. split < 0 = one serial chain.
-    void setRouting (int split, int merge, uint32_t lanes, float gainA, float gainB, float panA, float panB)
+    // xoverHz > 0 splits by frequency instead: path A gets the lows, path B the highs (Linkwitz-Riley, 24 dB/octave;
+    // the two halves are in phase, so with both paths empty and at unity they add back to a flat response).
+    void setRouting (int split, int merge, uint32_t lanes, float gainA, float gainB, float panA, float panB, float xoverHz = 0.0f)
     {
         rtLanes.store (lanes); rtGainA.store (gainA); rtGainB.store (gainB); rtPanA.store (panA); rtPanB.store (panB);
+        rtXover.store (xoverHz);
         rtMerge.store (merge); rtSplit.store (split);
     }
 
@@ -111,7 +114,8 @@ private:
     bool anyMod = false, modWasOn = false;
     std::atomic<int> rtSplit { -1 }, rtMerge { -1 };
     std::atomic<uint32_t> rtLanes { 0 };
-    std::atomic<float> rtGainA { 0.7071f }, rtGainB { 0.7071f }, rtPanA { 0.0f }, rtPanB { 0.0f };
+    std::atomic<float> rtGainA { 0.7071f }, rtGainB { 0.7071f }, rtPanA { 0.0f }, rtPanB { 0.0f }, rtXover { 0.0f };
+    Biquad xLo1, xLo2, xHi1, xHi2; float xoverNow = 0.0f;   // frequency split (audio thread)
     std::vector<float> aL, aR, bL, bR;
     Smooth gA, gB, pA, pB;
     void retire (Effect* e);

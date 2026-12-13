@@ -9,7 +9,38 @@ using namespace juce;
 
 static const char* const kSlotParamIds[] = { "type", "byp", "mix", "lvl", "p1", "p2", "p3", "p4", "p5", "p6", "p7", "p8", "kd", "tail" };
 constexpr int kNumSlotParamIds = 14;
-constexpr int kStateFormat = 3;   // 1 = v1.x (6 knobs per slot), 2 = v2.0 (8 knobs, longer Distortion mode list), 3 = v2.2 (10 s Delay, 15 types)
+constexpr int kStateFormat = 4;   // 1 = v1.x (6 knobs per slot), 2 = v2.0 (8 knobs, longer Distortion mode list), 3 = v2.2 (10 s Delay, 15 types),
+                                  // 4 = v2.9 (Amp + Cab: three bass cabinets added to the Cab list)
+
+// Amp + Cab's Cab knob (p6) had 5 choices before format 4 and has 8 now (the first five kept their place).
+static float remapAmpCabFromV3 (float norm)
+{
+    const int oldIdx = jlimit (0, 4, roundToInt (norm * 4.0f));
+    return oc::paramToNorm (oc::getInfo (oc::FxAmp).params[5], (float) oldIdx);
+}
+
+// Snapshots keep each slot's knobs (normalised) with its effect type: re-map the ones that changed meaning.
+static void migrateSnapshotsTree (ValueTree snaps, int fromVersion)
+{
+    if (fromVersion >= 4 || ! snaps.isValid()) return;
+    for (int i = 0; i < snaps.getNumChildren(); ++i)
+        for (auto sl : snaps.getChild (i))
+            if ((int) sl.getProperty ("type", -1) == oc::FxAmp && sl.hasProperty ("p6"))
+                sl.setProperty ("p6", remapAmpCabFromV3 ((float) (double) sl.getProperty ("p6")), nullptr);
+}
+
+// An A/B "Sound" (the parameters as id / value children, like the state itself) from an older project.
+static void migrateSoundTree (ValueTree t, int fromVersion)
+{
+    if (fromVersion >= 4 || ! t.isValid()) return;
+    for (int s = 1; s <= oc::kNumSlots; ++s)
+    {
+        auto typeNode = t.getChildWithProperty ("id", "s" + String (s) + "_type");
+        auto cabNode = t.getChildWithProperty ("id", "s" + String (s) + "_p6");
+        if (typeNode.isValid() && cabNode.isValid() && roundToInt ((float) (double) typeNode.getProperty ("value")) == oc::FxAmp)
+            cabNode.setProperty ("value", remapAmpCabFromV3 ((float) (double) cabNode.getProperty ("value")), nullptr);
+    }
+}
 
 OmniChainProcessor::OmniChainProcessor()
     : AudioProcessor (BusesProperties().withInput ("Input", AudioChannelSet::stereo(), true)
@@ -318,7 +349,11 @@ void OmniChainProcessor::setStateInformation (const void* data, int sizeInBytes)
             }
             undoStack.clear(); redoStack.clear(); committed = ValueTree();
             currentProgram = jlimit (0, jmax (0, getNumPrograms() - 1), (int) apvts.state.getProperty ("program", 0));   // the host's program number
-            migrateOldState ((int) apvts.state.getProperty ("formatVersion", 1));
+            {
+                const int fv = (int) apvts.state.getProperty ("formatVersion", 1);
+                for (auto& ab : abSlots) migrateSoundTree (ab, fv);   // the other A/B sound came from the same (older) project
+                migrateOldState (fv);
+            }
             reloadResourcesFromState();
             markClean();
             if (MessageManager::existsAndIsCurrentThread()) engine.service();
@@ -357,6 +392,7 @@ void OmniChainProcessor::migrateOldState (int fromVersion)
 {
     if (fromVersion >= kStateFormat) return;
     for (int s = 0; s < oc::kNumSlots; ++s) migrateSlot (s, fromVersion);
+    migrateSnapshotsTree (apvts.state.getChildWithName ("Snapshots"), fromVersion);
     apvts.state.setProperty ("formatVersion", kStateFormat, nullptr);
 }
 
@@ -384,6 +420,11 @@ void OmniChainProcessor::migrateSlot (int s, int fromVersion)
         auto* m = param (s, "p5");
         const int oldIdx = roundToInt (m->getValue() * 4.0f);
         setParamValue (m, oc::paramToNorm (info.params[4], (float) oldIdx));
+    }
+    if (fromVersion < 4 && type == oc::FxAmp)
+    {
+        auto* c = param (s, "p6");
+        setParamValue (c, remapAmpCabFromV3 (c->getValue()));
     }
 }
 
@@ -534,7 +575,7 @@ int OmniChainProcessor::snapParamIndex() const
 }
 
 // ------------------------------------------------------------------ parallel routing
-static const char* const kRtProps[] = { "rtParallel", "rtSplit", "rtMerge", "rtLanes", "rtLevelA", "rtLevelB", "rtPanA", "rtPanB" };
+static const char* const kRtProps[] = { "rtParallel", "rtSplit", "rtMerge", "rtLanes", "rtLevelA", "rtLevelB", "rtPanA", "rtPanB", "rtXover" };
 
 OmniChainProcessor::Routing OmniChainProcessor::getRouting() const
 {
@@ -548,6 +589,8 @@ OmniChainProcessor::Routing OmniChainProcessor::getRouting() const
     r.levelB = jlimit (-60.0f, 6.0f, (float) (double) st.getProperty ("rtLevelB", -3.0));
     r.panA = jlimit (-1.0f, 1.0f, (float) (double) st.getProperty ("rtPanA", 0.0));
     r.panB = jlimit (-1.0f, 1.0f, (float) (double) st.getProperty ("rtPanB", 0.0));
+    const float xo = (float) (double) st.getProperty ("rtXover", 0.0);
+    r.xoverHz = xo > 0.0f ? jlimit (kXoverMinHz, kXoverMaxHz, xo) : 0.0f;
     return r;
 }
 
@@ -560,6 +603,8 @@ void OmniChainProcessor::setRouting (const Routing& r)
     st.setProperty ("rtLanes", (int) (r.lanes & 0xff), nullptr);
     st.setProperty ("rtLevelA", r.levelA, nullptr); st.setProperty ("rtLevelB", r.levelB, nullptr);
     st.setProperty ("rtPanA", r.panA, nullptr);     st.setProperty ("rtPanB", r.panB, nullptr);
+    if (r.xoverHz > 0.0f) st.setProperty ("rtXover", jlimit (kXoverMinHz, kXoverMaxHz, r.xoverHz), nullptr);
+    else st.removeProperty ("rtXover", nullptr);   // full-band split: leave no trace, so older versions read the state as before
     pushRoutingToEngine();
 }
 
@@ -567,7 +612,7 @@ void OmniChainProcessor::pushRoutingToEngine()
 {
     const auto r = getRouting();
     if (! r.parallel) { engine.setRouting (-1, -1, 0u, 1.0f, 1.0f, 0.0f, 0.0f); return; }
-    engine.setRouting (r.split, r.merge, r.lanes, oc::dbToGain (r.levelA), oc::dbToGain (r.levelB), r.panA, r.panB);
+    engine.setRouting (r.split, r.merge, r.lanes, oc::dbToGain (r.levelA), oc::dbToGain (r.levelB), r.panA, r.panB, r.xoverHz);
 }
 
 // ------------------------------------------------------------------ modulation
@@ -876,7 +921,7 @@ void OmniChainProcessor::applyPreset (const PresetDef& p)
     auto* mx = apvts.getParameter ("mix");  setParamValue (mx, 1.0f);
     Routing r;
     r.parallel = p.split >= 0;
-    if (r.parallel) { r.split = p.split; r.merge = p.merge; r.lanes = p.lanes; r.levelA = p.levelA; r.levelB = p.levelB; r.panA = p.panA; r.panB = p.panB; }
+    if (r.parallel) { r.split = p.split; r.merge = p.merge; r.lanes = p.lanes; r.levelA = p.levelA; r.levelB = p.levelB; r.panA = p.panA; r.panB = p.panB; r.xoverHz = p.xoverHz; }
     setRouting (r);
     clearMods();
     clearSnapshots();                                    // factory presets start with one snapshot
@@ -1215,6 +1260,34 @@ bool OmniChainProcessor::loadSlotFile (int slot, const File& f)
     return true;
 }
 
+bool OmniChainProcessor::looksLikeBassCab (const File& f)
+{
+    // the file and the two folders above it (the library's "IR/Bass Cabs/<cab>/..."), not the whole path: a user name
+    // or a project folder with "bass" in it shouldn't count
+    const auto p = (f.getFileName() + "/" + f.getParentDirectory().getFileName() + "/" + f.getParentDirectory().getParentDirectory().getFileName()).toLowerCase();
+    for (auto* k : { "bass", "8x10", "1x15", "2x15", "svt", "fridge" }) if (p.contains (k)) return true;
+    return false;
+}
+
+bool OmniChainProcessor::loadSlotFileFromUser (int slot, const File& f)
+{
+    if (! loadSlotFile (slot, f)) return false;
+    if (getSlotType (slot) != oc::FxCabIR) { autoBassLowCut[slot] = false; return true; }
+    const auto& lc = oc::getInfo (oc::FxCabIR).params[0];
+    auto* p = param (slot, "p1");
+    const float hz = oc::paramToReal (lc, p->getValue());
+    if (looksLikeBassCab (f))
+    {
+        if (std::abs (hz - lc.def) < 1.0f) { setParamValue (p, oc::paramToNorm (lc, 35.0f)); autoBassLowCut[slot] = true; }
+    }
+    else if (autoBassLowCut[slot])
+    {
+        if (std::abs (hz - 35.0f) < 1.0f) setParamValue (p, oc::paramToNorm (lc, lc.def));
+        autoBassLowCut[slot] = false;
+    }
+    return true;
+}
+
 // Blend a second IR (B) into a Cab IR slot; with no A loaded yet it becomes A.
 bool OmniChainProcessor::loadSlotFileB (int slot, const File& f)
 {
@@ -1243,7 +1316,7 @@ void OmniChainProcessor::stepSlotFile (int slot, int delta)
     if (files.size() < 2) return;
     files.sort();
     const int idx = files.indexOf (cur);
-    loadSlotFile (slot, files[((idx < 0 ? 0 : idx) + delta + files.size()) % files.size()]);
+    loadSlotFileFromUser (slot, files[((idx < 0 ? 0 : idx) + delta + files.size()) % files.size()]);
 }
 
 void OmniChainProcessor::reloadResourcesFromState()
@@ -1300,6 +1373,7 @@ String OmniChainProcessor::getSlotFileText (int slot, int& severity)
 void OmniChainProcessor::copyTunerInput (float* dest, int n) const
 {
     const int w = tunerWrite.load (std::memory_order_acquire);
+    n = jmin (n, kTunerRing);
     for (int i = 0; i < n; ++i) dest[i] = tunerRing[(size_t) ((w - n + i) & (kTunerRing - 1))];
 }
 

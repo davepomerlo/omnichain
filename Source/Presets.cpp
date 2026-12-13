@@ -195,12 +195,12 @@ const std::vector<PresetDef>& getFactoryPresets()
             { FxCompressor, 100, 0, { -20, 3, 25, 200, 2, 60 } },
             { FxOverdrive, 100, 0, { 55, 40, 60, 45, 25, -8 } },
             { FxDistortion, 70, 0, { 70, 35, 1, 0, 4, -17 } },
-            { FxAmp, 100, 0, { 75, 7, 6.5f, 4, 4, 4 } },
+            { FxAmp, 100, 0, { 75, 7, 6.5f, 4, 4, 7 } },                          // v2.9: the 4x10 bass cab
             { FxEq, 100, 0, { 30, 3, 700, 2, -2, 5000 } } } },
 
         { "Cisneros-Style OM Dub Bass", {
             { FxCompressor, 100, 0, { -22, 4, 30, 250, 4, 70 } },
-            { FxAmp, 100, 0, { 35, 7.5f, 5.5f, 4, 4, 4 } },
+            { FxAmp, 100, 0, { 35, 7.5f, 5.5f, 4, 4, 7 } },
             { FxEq, 100, 0, { 30, 3, 600, 1.5f, -4, 4000 } },
             { FxDelay, 25, 0, { D, 5, 45, 2000, 2, 30 } },
             { FxSpring, 25, 0, { 3, 3000, 70, 45, 30 } } } },
@@ -316,7 +316,7 @@ const std::vector<PresetDef>& getFactoryPresets()
 
         { "Fat Bass Amp", {
             { FxOpto, 100, 0, { 40, 5, 0, 0 } },
-            { FxAmp, 100, 0, { 35, 6.5f, 5.5f, 4.5f, 4, 4, 5, 4 } },
+            { FxAmp, 100, 0, { 35, 6.5f, 5.5f, 4.5f, 4, 5, 5, 4 } },
             { FxExciter, 100, 0, { 3000, 30, 50, 15, 70, 35 } } } },
 
         { "Library: Twin Clean + American 2x12", {
@@ -367,7 +367,7 @@ const std::vector<PresetDef>& getFactoryPresets()
             { FxEq, 100, 0 },                                                   // path A: clean low end
             { FxDistortion, 100, 0, { 70, 60, 2, 0, 3, -18 } },                  // path B: fuzz, tight
             { FxEq, 100, 0 },
-            { FxCabIR, 100, 0, { 60, 6000, 250, 0 }, false, "IR/Bass Cabs/Bass 4x10 Modern with Tweeter/Bass 4x10 Modern with Tweeter - Dynamic - Cap.wav" } },
+            { FxCabIR, 100, 0, { 35, 6000, 250, 0 }, false, "IR/Bass Cabs/Bass 4x10 Modern with Tweeter/Bass 4x10 Modern with Tweeter - Dynamic - Cap.wav" } },
           0, 0, 1, 4, (1u << 2) | (1u << 3), -2.0f, -7.0f, 0.0f, 0.0f },
 
         // ---- v2.5: two IRs blended in one Cab IR Loader (A / B knob, Align B = Auto) ----
@@ -558,7 +558,39 @@ const std::vector<PresetDef>& getFactoryPresets()
         { "Boost: Bass Grit", {
             { FxCompressor, 100, 0, { -22, 3, 10, 150, 3, 40, 20 } },
             { FxBoost, 100, 0, { 55, 2, 2, 0, 0, 30, 9, 50 } },
-            { FxAmp, 100, 0, { 25, 5.5f, 5, 5, 5, 3, 5, 4 } } } },
+            { FxAmp, 100, 0, { 25, 5.5f, 5, 5, 5, 5, 5, 4 } } } },              // v2.9: 8x10 bass cab instead of the 4x12
+
+        // ---- v2.9: bass. Bass Preamp (Drive, Blend, Bass, Low Mid, High Mid, Treble, Low Keep, Cab: 0 Off, 1 8x10, 2 1x15,
+        //      3 4x10 + Horn), the bass cabs in Amp + Cab (5 8x10, 6 1x15, 7 4x10 + Horn) and the crossover split ----
+        { "Bass: Clean DI", {
+            { FxOpto, 100, 0, { 35, 4, 0, 0 } },
+            { FxBassPre, 100, 0, { 10, 30, 2, -2, 1, 1, 150, 0 } } } },
+
+        { "Bass: Modern Grind", {
+            { FxCompressor, 100, 0, { -24, 4, 10, 120, 4, 30, 60 } },
+            { FxBassPre, 100, 0, { 65, 70, 3, -4, 5, 2, 180, 1 } },
+            { FxEq, 100, 0, { 30, 1, 800, -1.5f, 1, 9000, 0.9f, 0 } } } },
+
+        { "Bass: Vintage 1x15", {
+            { FxPedalComp, 100, 0, { 40, 0, 50, -10, 30 } },
+            { FxAmp, 100, 0, { 40, 6.5f, 5.5f, 4, 4, 6, 5, 4 } } } },
+
+        { "Bass: Crossover Fuzz", {
+            { FxCompressor, 100, 0, { -24, 4, 10, 150, 3, 40, 60 } },
+            { FxDistortion, 100, 0, { 75, 55, 1, 0, 2, -17 } },                   // path B: fuzz on the highs only
+            { FxAmp, 100, 0, { 25, 5.5f, 5, 5, 5, 5, 5, 4 } } },
+          0, 0, 1, 2, (1u << 1), 0.0f, 0.0f, 0.0f, 0.0f, 180.0f },
+
+        { "Bass: Slap Punch", {
+            { FxCompressor, 100, 0, { -26, 6, 3, 90, 5, 10, 80 } },
+            { FxTransient, 100, 0, { 35, -10, 12, 0 } },
+            { FxBassPre, 100, -6, { 15, 25, 4, -6, 2, 5, 150, 3 } } } },
+
+        { "Bass: Octave Dub", {
+            { FxOpto, 100, 0, { 45, 5, 0, 0 } },
+            { FxOctaver, 100, 0, { 55, 0, 0, 80, 600, 60 } },
+            { FxBassPre, 100, 0, { 25, 40, 3, 0, -3, -4, 150, 2 } },
+            { FxDelay, 18, 0, { D, 5, 35, 1800, 2, 25 } } } },
     };
     return presets;
 }

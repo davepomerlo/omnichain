@@ -70,6 +70,8 @@ enum EffectType
     FxPrism, FxDream, FxMicroverse,
     // Added in 2.8
     FxHeavy, FxBoost,
+    // Added in 2.9
+    FxBassPre,
     NumEffectTypes
 };
 

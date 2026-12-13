@@ -55,6 +55,7 @@ void Engine::prepare (double sampleRate, int maxBlockSize)
     for (auto* v : { &aL, &aR, &bL, &bR }) v->assign ((size_t) maxBlock, 0.0f);
     for (auto* g : { &gA, &gB, &pA, &pB }) g->setTime (20.0f, sr);
     gA.reset (rtGainA.load()); gB.reset (rtGainB.load()); pA.reset (rtPanA.load()); pB.reset (rtPanB.load());
+    xoverNow = 0.0f;   // re-design the crossover for the new rate
 
     while (rTail.load() != rHead.load()) { const int t = rTail.load(); delete retireBuf[t]; rTail.store ((t + 1) % kQ); }
     mTail.store (mHead.load());
@@ -422,8 +423,29 @@ void Engine::processChunk (float* L, float* R, int n, const Context& ctx)
     {
         if (par && si == sp)
         {
-            std::memcpy (aL.data(), L, sizeof (float) * (size_t) n); std::memcpy (aR.data(), R, sizeof (float) * (size_t) n);
-            std::memcpy (bL.data(), L, sizeof (float) * (size_t) n); std::memcpy (bR.data(), R, sizeof (float) * (size_t) n);
+            const float xo = rtXover.load (std::memory_order_relaxed);
+            if (xo > 0.0f)
+            {
+                const float f = clampf (xo, 20.0f, (float) sr * 0.45f);
+                if (f != xoverNow)
+                {
+                    if (xoverNow <= 0.0f) for (auto* q : { &xLo1, &xLo2, &xHi1, &xHi2 }) q->reset();
+                    xLo1.set (Biquad::LP, f, 0.70710678f, 0, sr); xLo2.set (Biquad::LP, f, 0.70710678f, 0, sr);
+                    xHi1.set (Biquad::HP, f, 0.70710678f, 0, sr); xHi2.set (Biquad::HP, f, 0.70710678f, 0, sr);
+                    xoverNow = f;
+                }
+                for (int i = 0; i < n; ++i)
+                {
+                    aL[(size_t) i] = xLo2.tick (xLo1.tick (L[i], 0), 0); aR[(size_t) i] = xLo2.tick (xLo1.tick (R[i], 1), 1);
+                    bL[(size_t) i] = xHi2.tick (xHi1.tick (L[i], 0), 0); bR[(size_t) i] = xHi2.tick (xHi1.tick (R[i], 1), 1);
+                }
+            }
+            else
+            {
+                xoverNow = 0.0f;
+                std::memcpy (aL.data(), L, sizeof (float) * (size_t) n); std::memcpy (aR.data(), R, sizeof (float) * (size_t) n);
+                std::memcpy (bL.data(), L, sizeof (float) * (size_t) n); std::memcpy (bR.data(), R, sizeof (float) * (size_t) n);
+            }
         }
         if (par && si >= sp && si < mg)
         {

@@ -25,7 +25,7 @@ def check(path):
     st = tree.getroot()
     if st.tag != 'OmniChainState': return ['not an OmniChain preset (root is <%s>)' % st.tag]
     fv = st.get('formatVersion', '1')
-    if not fv.isdigit() or int(fv) > 3: problems.append('formatVersion %s is newer than this OmniChain' % fv)
+    if not fv.isdigit() or int(fv) > 4: problems.append('formatVersion %s is newer than this OmniChain' % fv)
     text = path.read_text(encoding='utf-8', errors='replace')
     if re.search(r'([A-Za-z]:\\\\|[A-Za-z]:\\|/Users/|/home/|\\Users\\)', text): problems.append('contains a personal folder path - re-export it with OmniChain 2.7 or later')
     for k, v in st.attrib.items():

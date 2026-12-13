@@ -830,7 +830,7 @@ int main (int argc, char** argv)
         for (int i = 0; i < pr.getNumPrograms(); ++i) if (pr.getProgramName (i) == "Parallel: Dual Amp Wide") pr.setCurrentProgram (i);
         snapshot (pr, outDir + "/omnichain_v26_parallel.png");
         // the routing panel on its own
-        RoutingPanel panel (pr); panel.setSize (560, 330);
+        RoutingPanel panel (pr); panel.setSize (560, 364);
         auto img = panel.createComponentSnapshot (panel.getLocalBounds(), true, 1.0f);
         { File f (outDir + "/omnichain_v26_routing.png"); f.deleteFile(); FileOutputStream os (f); PNGImageFormat().writeImageToStream (img, os); }
     }
@@ -1267,6 +1267,79 @@ int main (int argc, char** argv)
         ip2.inputMode = OmniChainProcessor::InMono1;
         ip2.setCurrentProgram (1);
         CHECK (ip2.inputMode.load() == OmniChainProcessor::InMono1, "loading a preset keeps the input choice");
+    }
+
+    // v2.9 bass: Amp + Cab's cab list grew (old projects and their snapshots keep their cabinet), crossover routing is
+    // saved, bass cab IRs lower the Cab IR Loader's Low Cut, the bass presets play
+    {
+        const auto& ai = oc::getInfo (oc::FxAmp);
+        auto cabOf = [&] (OmniChainProcessor& pr, int sl) { return oc::paramToReal (ai.params[5], pr.param (sl, "p6")->getValue()); };
+        OmniChainProcessor a; a.setPlayConfigDetails (2, 2, sr, bs); a.prepareToPlay (sr, bs);
+        a.setSlotType (0, oc::FxAmp, true);
+        a.setSlotType (1, oc::FxAmp, true);
+        a.selectSnapshot (1);                                          // makes a Snapshots tree holding the Amp's knobs
+        MemoryBlock mb; a.getStateInformation (mb);
+        auto tree = ValueTree::fromXml (*AudioProcessor::getXmlFromBinary (mb.getData(), (int) mb.getSize()));
+        tree.setProperty ("formatVersion", 3, nullptr);
+        for (int i = 0; i < tree.getNumChildren(); ++i)
+        {
+            auto c = tree.getChild (i); const auto id = c.getProperty ("id").toString();
+            if (id == "s1_p6") c.setProperty ("value", 1.0f, nullptr);     // v2.8: 4x10 Tweed = 4 of 0..4
+            if (id == "s2_p6") c.setProperty ("value", 0.5f, nullptr);     // v2.8: 2x12 Brit = 2 of 0..4
+        }
+        auto snaps = tree.getChildWithName ("Snapshots");
+        CHECK (snaps.isValid(), "snapshots in the state");
+        for (auto sn : snaps) for (auto sl : sn) if (sl.hasProperty ("p6")) sl.setProperty ("p6", 1.0f, nullptr);
+        MemoryBlock old; AudioProcessor::copyXmlToBinary (*tree.createXml(), old);
+        OmniChainProcessor b; b.setPlayConfigDetails (2, 2, sr, bs); b.prepareToPlay (sr, bs);
+        b.setStateInformation (old.getData(), (int) old.getSize());
+        std::printf ("v2.8 Amp cabs -> %.0f and %.0f (want 4 and 2)\n", cabOf (b, 0), cabOf (b, 1));
+        CHECK (std::abs (cabOf (b, 0) - 4.0f) < 0.01f && std::abs (cabOf (b, 1) - 2.0f) < 0.01f, "v2.8 Amp + Cab keeps its cabinet");
+        b.selectSnapshot (0);
+        CHECK (std::abs (cabOf (b, 0) - 4.0f) < 0.01f && std::abs (cabOf (b, 1) - 4.0f) < 0.01f, "v2.8 snapshot keeps its cabinet");
+
+        // crossover routing round trip
+        auto r = b.getRouting(); r.parallel = true; r.split = 0; r.merge = 2; r.lanes = 0b10; r.levelA = r.levelB = 0.0f; r.xoverHz = 180.0f;
+        b.setRouting (r);
+        MemoryBlock mr; b.getStateInformation (mr);
+        OmniChainProcessor c; c.setStateInformation (mr.getData(), (int) mr.getSize());
+        CHECK (c.getRouting().parallel && std::abs (c.getRouting().xoverHz - 180.0f) < 0.01f, "crossover split saved with the project");
+        r.xoverHz = 0.0f; b.setRouting (r);
+        CHECK (! b.apvts.state.hasProperty ("rtXover"), "full-range split leaves no crossover in the state");
+
+        // a bass cab IR lowers Low Cut, a guitar IR afterwards puts it back
+        const File guitarIr = File (outDir).getChildFile ("Test Cab 4x12.wav"), bassIr = File (outDir).getChildFile ("Test Bass 8x10.wav");
+        if (guitarIr.existsAsFile() && guitarIr.copyFileTo (bassIr))
+        {
+            const auto& ci = oc::getInfo (oc::FxCabIR);
+            auto lowCut = [&] { return oc::paramToReal (ci.params[0], b.param (3, "p1")->getValue()); };
+            CHECK (b.loadSlotFileFromUser (3, bassIr) && std::abs (lowCut() - 35.0f) < 0.5f, "bass IR lowers Low Cut to 35 Hz");
+            CHECK (b.loadSlotFileFromUser (3, guitarIr) && std::abs (lowCut() - 70.0f) < 0.5f, "guitar IR puts Low Cut back to 70 Hz");
+            CHECK (b.loadSlotFile (3, bassIr) && std::abs (lowCut() - 70.0f) < 0.5f, "restoring a project doesn't move Low Cut");
+        }
+        else CHECK (false, "test IR for the bass cab check");
+
+        int bassPresets = 0;
+        for (int i = 0; i < b.getNumPrograms(); ++i)
+            if (b.getProgramName (i).startsWith ("Bass: "))
+            {
+                ++bassPresets;
+                b.setCurrentProgram (i); b.engine.service();
+                bool fin = true; runAudio (b, 8, bs, 2, sr, fin); b.engine.service();
+                const float pk = runAudio (b, 40, bs, 2, sr, fin);
+                std::printf ("%s peak %.2f\n", b.getProgramName (i).toRawUTF8(), pk);
+                CHECK (fin && pk > 0.02f && pk < 4.0f, "bass preset level");
+            }
+        CHECK (bassPresets == 6, "six Bass: presets");
+        for (int i = 0; i < b.getNumPrograms(); ++i) if (b.getProgramName (i) == "Bass: Crossover Fuzz") b.setCurrentProgram (i);
+        CHECK (b.getRouting().parallel && std::abs (b.getRouting().xoverHz - 180.0f) < 0.01f, "crossover preset sets the crossover");
+        {
+            RoutingPanel panel (b); panel.setSize (560, 364);
+            auto img = panel.createComponentSnapshot (panel.getLocalBounds(), true, 1.0f);
+            File f (outDir + "/omnichain_v29_crossover.png"); f.deleteFile(); FileOutputStream os (f); PNGImageFormat().writeImageToStream (img, os);
+        }
+        for (int i = 0; i < b.getNumPrograms(); ++i) if (b.getProgramName (i) == "Bass: Modern Grind") b.setCurrentProgram (i);
+        snapshot (b, outDir + "/omnichain_v29_bass_preamp.png");
     }
 
     std::printf ("\n%s (%d failures)\n", failures ? "FAILED" : "ALL HOST TESTS OK", failures);
