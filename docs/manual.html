@@ -78,6 +78,7 @@
     <li><a href="#drives">Drives and boosts</a></li>
     <li><a href="#amps">Amps and cabinets</a></li>
     <li><a href="#bass">Playing bass</a></li>
+    <li><a href="#tonematch">Tone Match</a></li>
     <li><a href="#tone3000">TONE3000 captures</a></li>
     <li><a href="#delay">Delay, tap and Twist</a></li>
     <li><a href="#looper">Looper</a></li>
@@ -229,6 +230,24 @@
     <li>Boost / Drive in <em>Bass Drive</em> mode, the Octaver, the compressors (their <span class="ui">SC Low Cut</span> stops low notes pumping them), the <em>Bass</em> wah and the Envelope Filter.</li>
     <li>The app's tuner reads down to 26 Hz (low B is 30.9 Hz) at every sample rate, and the Guitar Synth tracks a bass down to low B.</li>
   </ul>
+</section>
+
+<section id="tonematch">
+  <h2>Tone Match</h2>
+  <p><span class="ui">Tone Match</span> (in <em>Filter &amp; EQ</em>) makes your sound match the sound on a record, or any sound you like. It measures the average tone of a reference and of your own playing, then a 30-band EQ turns one into the other. Put it at the end of the chain, after the amp and cab.</p>
+  <ol>
+    <li><b>Pick the reference.</b> Press <span class="ui">Song...</span> and choose a WAV, AIFF, FLAC, Ogg or MP3. A part where the guitar plays alone gives the best result; with a full mix, keep <span class="ui">Low</span> and <span class="ui">High</span> close to the guitar's range. Or press <span class="ui">Reference</span> and play for about 12 seconds through a sound you like (another preset, a NAM capture, a real amp on another input). OmniChain learns it as you play.</li>
+    <li><b>Learn your tone.</b> Switch to your own sound, press <span class="ui">My tone</span> and play for about 12 seconds, strumming and soloing the way you normally would. Quiet parts are skipped. Press the button again to finish early.</li>
+    <li>The green line shows the EQ being applied. The blue line is the reference, and the grey line is your tone.</li>
+  </ol>
+  <dl>
+    <dt>Amount</dt><dd>How much of the matching EQ to use. 100% matches the reference; 50% goes halfway.</dd>
+    <dt>Smooth</dt><dd>Higher values follow the broad shape and ignore small peaks. Lower values match every third of an octave.</dd>
+    <dt>Low / High</dt><dd>Only this range is matched. A song's bass and cymbals then don't change your guitar.</dd>
+    <dt>Max</dt><dd>The most any band can be boosted or cut.</dd>
+    <dt>Output</dt><dd>The overall level. Tone Match leaves out any overall volume difference between the reference and your tone, so set the volume here.</dd>
+  </dl>
+  <p>The curves are saved with the project, your presets and A/B, and they move with the slot. <span class="ui">Clear</span> forgets the reference, your tone, or both. Right-click <span class="ui">My tone</span> to start and finish learning from a MIDI footswitch.</p>
 </section>
 
 <section id="tone3000">

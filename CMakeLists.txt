@@ -77,7 +77,8 @@ set(OMNICHAIN_SOURCES
     Source/I18n.cpp
     Source/Tone3000.cpp
     Source/dsp/Engine.cpp
-    Source/dsp/Looper.cpp)
+    Source/dsp/Looper.cpp
+    Source/dsp/ToneMatch.cpp)
 
 # Optional "Pick a tone on TONE3000" in NAM / IR slots. It needs a TONE3000 *publishable* key (t3k_pub_..., made in
 # tone3000.com > Settings > API). Publishable keys are meant to ship inside apps; never put a secret key (t3k_cs_...)
@@ -97,7 +98,8 @@ set(OMNICHAIN_DEFINES
     JUCE_USE_CURL=0
     JUCE_VST3_CAN_REPLACE_VST2=0
     JUCE_DISPLAY_SPLASH_SCREEN=0
-    JUCE_REPORT_APP_USAGE=0)
+    JUCE_REPORT_APP_USAGE=0
+    JUCE_USE_MP3AUDIOFORMAT=1)   # Tone Match references and Looper imports can be MP3s
 
 target_sources(OmniChain PRIVATE ${OMNICHAIN_SOURCES})
 target_compile_definitions(OmniChain PUBLIC ${OMNICHAIN_DEFINES})
@@ -170,9 +172,9 @@ if(OMNICHAIN_TESTS)
     juce_generate_juce_header(OmniChainHostTest)
     target_sources(OmniChainHostTest PRIVATE tests/HostTest.cpp
         Source/PluginProcessor.cpp Source/PluginEditor.cpp Source/LooperView.cpp Source/Presets.cpp Source/MidiMap.cpp Source/I18n.cpp Source/Tone3000.cpp
-        Source/dsp/EffectInfo.cpp Source/dsp/Effects.cpp Source/dsp/NamEffect.cpp Source/dsp/Engine.cpp Source/dsp/Looper.cpp)
+        Source/dsp/EffectInfo.cpp Source/dsp/Effects.cpp Source/dsp/NamEffect.cpp Source/dsp/Engine.cpp Source/dsp/Looper.cpp Source/dsp/ToneMatch.cpp)
     target_compile_definitions(OmniChainHostTest PRIVATE JucePlugin_Name="OmniChain"
-        JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_ALSA=0 JUCE_JACK=0 JUCE_MODAL_LOOPS_PERMITTED=1 JUCE_DISPLAY_SPLASH_SCREEN=0)
+        JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_ALSA=0 JUCE_JACK=0 JUCE_MODAL_LOOPS_PERMITTED=1 JUCE_DISPLAY_SPLASH_SCREEN=0 JUCE_USE_MP3AUDIOFORMAT=1)
     target_link_libraries(OmniChainHostTest PRIVATE juce::juce_audio_utils juce::juce_cryptography nam_core juce::juce_recommended_config_flags)
 
     # draws Latin and Japanese text in both languages and checks the letters have the right shapes

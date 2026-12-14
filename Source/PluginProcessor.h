@@ -3,6 +3,7 @@
 #include "MidiMap.h"
 #include "dsp/Engine.h"
 #include "dsp/Looper.h"
+#include "dsp/ToneMatch.h"
 #include "Presets.h"
 #include "Tone3000.h"
 
@@ -198,6 +199,18 @@ public:
     juce::String loopMessage; int loopMessageSerial = 0;
     juce::File lastLoopFile;
 
+    // Tone Match (v2.10). Its measured curves are state properties "matchN" (and the reference's name "matchNameN"),
+    // so they travel with the project, presets, A/B and undo.
+    struct ToneMatchData { bool hasRef = false, hasMine = false; float ref[oc::match::kBands] = {}, mine[oc::match::kBands] = {}; juce::String refName; };
+    ToneMatchData getToneMatch (int slot) const;
+    void setToneMatch (int slot, const ToneMatchData& d);
+    // learnmine, learnref, finish, cancel, clearref, clearmine
+    void toneMatchAction (int slot, const juce::String& action);
+    // measures an audio file (a song, a recording of a tone you like) as the reference
+    bool loadToneMatchReference (int slot, const juce::File& audio, juce::String& error);
+    static juce::String encodeToneMatch (const ToneMatchData& d);
+    static ToneMatchData decodeToneMatch (const juce::String& s);
+
     juce::ValueTree captureSound();
     void applySound (const juce::ValueTree& snapshot);
     void historyTick (bool userEdit = true);     // message thread: records a step once an edit has settled
@@ -233,6 +246,7 @@ private:
         if (const int i = snapParamIndex(); i != activeSnap) switchSnapshot (i);
         if (! loopJobs.empty()) serviceLoopTransfers();
         tempoFromLoops();
+        collectToneMatch();
     }
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
     void setParamValue (juce::RangedAudioParameter* p, float normalised);
@@ -274,6 +288,11 @@ private:
     float loopOpts[oc::kNumSlots][oc::loop::kNumOpts] = {};
     float tempoLoopLen[oc::kNumSlots] = {};
     void pushLoopOpts();
+    void pushToneMatch (int slot);
+    void pushAllToneMatch() { for (int s = 0; s < oc::kNumSlots; ++s) pushToneMatch (s); }
+    void collectToneMatch();
+    void copyMatchProps (const juce::ValueTree& from);
+    int matchSerial[oc::kNumSlots] = {};
     void loadLoopOpts (const juce::ValueTree& st);
     void tempoFromLoops();
     struct LoopJob { std::unique_ptr<oc::AudioTransfer> x; int slot = 0; juce::File file; bool posted = false; double sampleRate = 0.0; };

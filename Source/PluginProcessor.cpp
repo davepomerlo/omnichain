@@ -361,6 +361,7 @@ void OmniChainProcessor::setStateInformation (const void* data, int sizeInBytes)
             // The app is for playing a guitar, so it starts in mono there (the 2i2's input 2 hiss in the right ear).
             inputMode = jlimit (0, (int) NumInputModes - 1, (int) apvts.state.getProperty ("inputMode", isStandalone() ? (int) InMono1 : (int) InStereo));
             loadLoopOpts (apvts.state);
+            pushAllToneMatch();
             pushRoutingToEngine();
             pushModsToEngine();
             activeSnap = snapParamIndex();
@@ -733,6 +734,9 @@ ValueTree OmniChainProcessor::captureSound()
         t.setProperty ("res" + String (s + 1) + "b", getSlotFileB (s).getFullPathName(), nullptr);
     }
     for (auto* k : kRtProps) if (st.hasProperty (k)) t.setProperty (k, st.getProperty (k), nullptr);
+    for (int s = 0; s < oc::kNumSlots; ++s)
+        for (const String k : { "match" + String (s + 1), "matchName" + String (s + 1) })
+            if (st.hasProperty (k)) t.setProperty (k, st.getProperty (k), nullptr);
     if (auto m = st.getChildWithName ("Mods"); m.isValid()) t.appendChild (m.createCopy(), nullptr);
     return t;
 }
@@ -744,6 +748,7 @@ String OmniChainProcessor::soundSignature (const ValueTree& t)
     for (int i = 0; i < t.getNumChildren(); ++i) { const auto c = t.getChild (i); if (! c.hasProperty ("id")) continue; sig << c.getProperty ("id").toString() << '=' << String ((double) c.getProperty ("value"), 4) << ';'; }
     for (int s = 0; s < oc::kNumSlots; ++s) sig << t.getProperty ("res" + String (s + 1)).toString() << '|' << t.getProperty ("res" + String (s + 1) + "b").toString() << ';';
     for (auto* k : kRtProps) sig << t.getProperty (k).toString() << ';';
+    for (int s = 0; s < oc::kNumSlots; ++s) sig << t.getProperty ("match" + String (s + 1)).toString() << ';';
     return sig;
 }
 
@@ -753,6 +758,7 @@ void OmniChainProcessor::applySound (const ValueTree& t)
     if (! t.isValid()) return;
     for (auto* k : kRtProps) { if (t.hasProperty (k)) apvts.state.setProperty (k, t.getProperty (k), nullptr); else apvts.state.removeProperty (k, nullptr); }
     pushRoutingToEngine();
+    copyMatchProps (t);
     apvts.state.removeChild (apvts.state.getChildWithName ("Mods"), nullptr);
     if (auto m = t.getChildWithName ("Mods"); m.isValid()) apvts.state.appendChild (m.createCopy(), nullptr);
     pushModsToEngine();
@@ -900,6 +906,11 @@ void OmniChainProcessor::moveSlot (int from, int to)
         lo.erase (lo.begin() + from); lo.insert (lo.begin() + to, row);
         for (int s = 0; s < oc::kNumSlots; ++s) std::copy (lo[(size_t) s].begin(), lo[(size_t) s].end(), loopOpts[s]);
         pushLoopOpts();
+        // and so do Tone Match curves
+        std::vector<ToneMatchData> tm; for (int s = 0; s < oc::kNumSlots; ++s) tm.push_back (getToneMatch (s));
+        const auto one = tm[(size_t) from];
+        tm.erase (tm.begin() + from); tm.insert (tm.begin() + to, one);
+        for (int s = 0; s < oc::kNumSlots; ++s) setToneMatch (s, tm[(size_t) s]);
     }
     for (int s = 0; s < oc::kNumSlots; ++s)
         for (int j = 0; j < kNumSlotParamIds; ++j) setParamValue (param (s, kSlotParamIds[j]), v[(size_t) s][(size_t) j]);
@@ -924,6 +935,7 @@ void OmniChainProcessor::copySlot (int from, int to)
     slotError[to] = slotError[from];
     std::copy (std::begin (loopOpts[from]), std::end (loopOpts[from]), loopOpts[to]);
     pushLoopOpts();
+    setToneMatch (to, getToneMatch (from));
     for (int j = 0; j < kNumSlotParamIds; ++j)
         setParamValue (param (to, kSlotParamIds[j]), param (from, kSlotParamIds[j])->getValue());
 }
@@ -962,6 +974,7 @@ void OmniChainProcessor::applyPreset (const PresetDef& p)
     if (r.parallel) { r.split = p.split; r.merge = p.merge; r.lanes = p.lanes; r.levelA = p.levelA; r.levelB = p.levelB; r.panA = p.panA; r.panB = p.panB; r.xoverHz = p.xoverHz; }
     setRouting (r);
     clearMods();
+    copyMatchProps (ValueTree ("none"));                 // no Tone Match curves in factory presets
     clearSnapshots();                                    // factory presets start with one snapshot
     currentPresetName = p.name;
     markClean();
@@ -1010,6 +1023,7 @@ bool OmniChainProcessor::loadPresetFile (const File& f)
     }
     for (auto* k : kRtProps) { if (tree.hasProperty (k)) apvts.state.setProperty (k, tree.getProperty (k), nullptr); else apvts.state.removeProperty (k, nullptr); }
     pushRoutingToEngine();
+    copyMatchProps (tree);
     apvts.state.removeChild (apvts.state.getChildWithName ("Snapshots"), nullptr);
     if (auto sn = tree.getChildWithName ("Snapshots"); sn.isValid()) apvts.state.appendChild (sn.createCopy(), nullptr);
     apvts.state.removeChild (apvts.state.getChildWithName ("Mods"), nullptr);
@@ -1893,4 +1907,143 @@ void OmniChainProcessor::tempoFromLoops()
         loopMessage = oc_i18n::trf ("Tempo set from the loop: %1 BPM", { String (hostlessBpm.load(), 1) });
         ++loopMessageSerial;
     }
+}
+
+// =====================================================================================
+// Tone Match (v2.10)
+void OmniChainProcessor::copyMatchProps (const ValueTree& from)
+{
+    for (int s = 0; s < oc::kNumSlots; ++s)
+        for (const String k : { "match" + String (s + 1), "matchName" + String (s + 1) })
+        {
+            if (from.hasProperty (k)) apvts.state.setProperty (k, from.getProperty (k), nullptr);
+            else apvts.state.removeProperty (k, nullptr);
+        }
+    pushAllToneMatch();
+}
+
+String OmniChainProcessor::encodeToneMatch (const ToneMatchData& d)
+{
+    auto row = [] (const float* v) { String s; for (int b = 0; b < oc::match::kBands; ++b) s << (b ? "," : "") << String (v[b], 2); return s; };
+    String s;
+    if (d.hasRef) s << "r=" << row (d.ref);
+    if (d.hasMine) s << (s.isEmpty() ? "" : ";") << "m=" << row (d.mine);
+    return s;
+}
+
+OmniChainProcessor::ToneMatchData OmniChainProcessor::decodeToneMatch (const String& s)
+{
+    ToneMatchData d;
+    for (auto& part : StringArray::fromTokens (s, ";", ""))
+    {
+        const auto key = part.upToFirstOccurrenceOf ("=", false, false).trim();
+        auto vals = StringArray::fromTokens (part.fromFirstOccurrenceOf ("=", false, false), ",", "");
+        if (vals.size() != oc::match::kBands || (key != "r" && key != "m")) continue;
+        float* dst = key == "r" ? d.ref : d.mine;
+        bool ok = true;
+        for (int b = 0; b < oc::match::kBands; ++b) { dst[b] = vals[b].getFloatValue(); ok &= std::isfinite (dst[b]); }
+        if (! ok) continue;
+        (key == "r" ? d.hasRef : d.hasMine) = true;
+    }
+    return d;
+}
+
+OmniChainProcessor::ToneMatchData OmniChainProcessor::getToneMatch (int slot) const
+{
+    if (! isPositiveAndBelow (slot, oc::kNumSlots)) return {};
+    auto d = decodeToneMatch (apvts.state.getProperty ("match" + String (slot + 1)).toString());
+    d.refName = apvts.state.getProperty ("matchName" + String (slot + 1)).toString();
+    return d;
+}
+
+void OmniChainProcessor::setToneMatch (int slot, const ToneMatchData& d)
+{
+    if (! isPositiveAndBelow (slot, oc::kNumSlots)) return;
+    const String k = "match" + String (slot + 1), kn = "matchName" + String (slot + 1);
+    const auto enc = encodeToneMatch (d);
+    if (enc.isEmpty()) apvts.state.removeProperty (k, nullptr); else apvts.state.setProperty (k, enc, nullptr);
+    if (d.hasRef && d.refName.isNotEmpty()) apvts.state.setProperty (kn, d.refName, nullptr); else apvts.state.removeProperty (kn, nullptr);
+    pushToneMatch (slot);
+}
+
+void OmniChainProcessor::pushToneMatch (int slot)
+{
+    using namespace oc::match;
+    const auto d = getToneMatch (slot);
+    for (int b = 0; b < kBands; ++b)
+    {
+        engine.setSlotExt (slot, ExtBase + ExtRef + b, d.ref[b]);
+        engine.setSlotExt (slot, ExtBase + ExtMine + b, d.mine[b]);
+    }
+    engine.setSlotExt (slot, ExtBase + ExtHasRef, d.hasRef ? 1.0f : 0.0f);
+    engine.setSlotExt (slot, ExtBase + ExtHasMine, d.hasMine ? 1.0f : 0.0f);
+}
+
+void OmniChainProcessor::toneMatchAction (int slot, const String& action)
+{
+    using namespace oc::match;
+    if (! isPositiveAndBelow (slot, oc::kNumSlots) || getSlotType (slot) != oc::FxToneMatch) return;
+    if (action == "learnmine") engine.sendCommand (slot, CmdLearnMine);
+    else if (action == "learnref") engine.sendCommand (slot, CmdLearnRef);
+    else if (action == "finish") engine.sendCommand (slot, CmdFinish);
+    else if (action == "cancel") engine.sendCommand (slot, CmdCancel);
+    else if (action == "clearref" || action == "clearmine" || action == "clear")
+    {
+        auto d = getToneMatch (slot);
+        if (action != "clearmine") { d.hasRef = false; d.refName.clear(); }
+        if (action != "clearref") d.hasMine = false;
+        setToneMatch (slot, d);
+    }
+}
+
+// a curve the effect finished learning: keep it in the state
+void OmniChainProcessor::collectToneMatch()
+{
+    using namespace oc::match;
+    for (int s = 0; s < oc::kNumSlots; ++s)
+    {
+        if (getSlotType (s) != oc::FxToneMatch) continue;
+        const int serial = (int) engine.getSlotStatusX (s, StSerial);
+        if (serial == 0 || serial == matchSerial[s]) { matchSerial[s] = serial; continue; }
+        matchSerial[s] = serial;
+        auto d = getToneMatch (s);
+        const bool ref = (int) engine.getSlotStatusX (s, StTarget) == 2;
+        float* dst = ref ? d.ref : d.mine;
+        for (int b = 0; b < kBands; ++b) dst[b] = engine.getSlotStatusX (s, StLearned + b);
+        if (ref) { d.hasRef = true; d.refName = "Your playing"; } else d.hasMine = true;
+        setToneMatch (s, d);
+    }
+}
+
+bool OmniChainProcessor::loadToneMatchReference (int slot, const File& audio, String& error)
+{
+    using namespace oc::match;
+    if (! isPositiveAndBelow (slot, oc::kNumSlots)) { error = "No such slot"; return false; }
+    std::unique_ptr<AudioFormatReader> rd (formats.createReaderFor (audio));
+    if (rd == nullptr) { error = "Can't read this file (WAV, AIFF, FLAC, Ogg or MP3)"; return false; }
+    Analyzer an;
+    an.prepare (rd->sampleRate);
+    an.gateDb = -50.0f;                                 // skip silence and fades, like the live learning skips quiet parts
+    const int64 total = jmin (rd->lengthInSamples, (int64) (rd->sampleRate * 600.0));   // the first 10 minutes
+    const int chunk = 32768;
+    AudioBuffer<float> buf ((int) jmax (1u, rd->numChannels), chunk);
+    std::vector<float> mono ((size_t) chunk);
+    for (int64 pos = 0; pos < total; pos += chunk)
+    {
+        const int n = (int) jmin ((int64) chunk, total - pos);
+        if (! rd->read (&buf, 0, n, pos, true, true)) break;
+        const int nc = buf.getNumChannels();
+        for (int i = 0; i < n; ++i)
+        {
+            float v = 0; for (int c = 0; c < nc; ++c) v += buf.getSample (c, i);
+            mono[(size_t) i] = v / (float) nc;
+        }
+        an.push (mono.data(), n);
+    }
+    ToneMatchData d = getToneMatch (slot);
+    if (an.frames() < 4 || ! an.curve (d.ref)) { error = "The file is silent or too short (play at least a second)"; return false; }
+    d.hasRef = true;
+    d.refName = audio.getFileNameWithoutExtension();
+    setToneMatch (slot, d);
+    return true;
 }

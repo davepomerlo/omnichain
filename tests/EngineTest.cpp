@@ -3,6 +3,7 @@
 #include "../Source/dsp/Convolver.h"
 #include "../Source/dsp/NamEffect.h"
 #include "../Source/dsp/Looper.h"
+#include "../Source/dsp/ToneMatch.h"
 #include <functional>
 #include "json.hpp"
 #include <filesystem>
@@ -669,6 +670,144 @@ int main (int argc, char** argv)
         }
         std::printf ("looper: %s\n", lf ? "FAILED" : "all OK");
         failures += lf;
+    }
+
+    // ---------- 7. Tone Match: analyser, learning, the EQ lands on the reference ----------
+    {
+        using namespace oc::match;
+        int mf = 0;
+        auto check = [&] (bool ok, const char* what) { std::printf ("  match %-59s %s\n", what, ok ? "OK" : "<-- FAIL"); if (! ok) ++mf; };
+        const int mbs = 256;
+        // a. the analyser puts a sine in its band
+        {
+            Analyzer an; an.prepare (sr);
+            std::vector<float> x (48000);
+            for (size_t i = 0; i < x.size(); ++i) x[i] = 0.3f * (float) std::sin (k2Pi * 1000.0 * double (i) / sr);
+            an.push (x.data(), (int) x.size());
+            float c[kBands]; an.curve (c);
+            check (std::max_element (c, c + kBands) - c == 16 && c[16] - c[13] > 30.0f && c[16] - c[19] > 30.0f, "analyser: a 1 kHz sine lands in the 1 kHz band");
+            Analyzer q; q.prepare (sr);
+            std::vector<float> z (48000, 0.0f);
+            q.push (z.data(), (int) z.size());
+            check (q.frames() == 0, "analyser: silence is skipped");
+        }
+        struct MRig
+        {
+            std::unique_ptr<Effect> fx; float v[kParamsPerSlot] = { 100, 0, 30, 16000, 24, 0, 0, 0 }; float ext[128] = {};
+            Context ctx; Rng rng; std::vector<float> L, R; int bs;
+            explicit MRig (double sr, int b) : L ((size_t) b), R ((size_t) b), bs (b)
+            { fx = createEffect (FxToneMatch); fx->prepare (sr, b); fx->ext = ext; ctx.sampleRate = sr; }
+            // white noise through an optional filter, for some seconds; out = analyser of the output
+            void run (double seconds, double sr, Biquad* f1, Biquad* f2, Analyzer* out = nullptr, float amp = 0.1f)
+            {
+                const int blocks = (int) (seconds * sr / bs);
+                for (int b = 0; b < blocks; ++b)
+                {
+                    for (int i = 0; i < bs; ++i)
+                    {
+                        float x = amp * rng.bi();
+                        if (f1) x = f1->tick (x, 0);
+                        if (f2) x = f2->tick (x, 0);
+                        L[(size_t) i] = R[(size_t) i] = x;
+                    }
+                    fx->process (L.data(), R.data(), bs, v, ctx);
+                    if (out) out->push (L.data(), bs);
+                }
+            }
+            float st (int k) const { return fx->statusX[k]; }
+        };
+        // b. learn a reference (noise through a "tone": +8 dB at 2 kHz, -6 dB low shelf), then plain noise as my tone
+        {
+            MRig r (sr, mbs);
+            Biquad pk, sh; pk.set (Biquad::Peak, 2000.0f, 1.0f, 8.0f, sr); sh.set (Biquad::LowShelf, 200.0f, 0.7f, -6.0f, sr);
+            r.fx->command (CmdLearnRef);
+            r.run (1.0, sr, &pk, &sh);
+            check ((int) r.st (StLearning) == 2 && r.st (StSeconds) > 0.5f, "learning the reference counts the seconds played");
+            r.run (13.0, sr, &pk, &sh);
+            check ((int) r.st (StLearning) == 0 && (int) r.st (StSerial) == 1 && (int) r.st (StTarget) == 2, "learning stops by itself after about 12 s");
+            for (int b = 0; b < kBands; ++b) r.ext[ExtBase + ExtRef + b] = r.st (StLearned + b);
+            r.fx->command (CmdLearnMine);
+            r.run (4.0, sr, nullptr, nullptr);
+            r.run (4.0, sr, nullptr, nullptr, nullptr, 0.0f);          // silence doesn't count
+            check ((int) r.st (StLearning) == 1 && r.st (StSeconds) < 4.6f, "quiet parts are not learned");
+            r.run (6.0, sr, nullptr, nullptr);                           // about 10 s played in all
+            r.fx->command (CmdFinish);
+            r.run (0.1, sr, nullptr, nullptr);
+            check ((int) r.st (StSerial) == 2 && (int) r.st (StTarget) == 1, "Finish ends learning early");
+            for (int b = 0; b < kBands; ++b) r.ext[ExtBase + ExtMine + b] = r.st (StLearned + b);
+            // no curve is used until both exist
+            r.ext[ExtBase + ExtHasRef] = 1;
+            r.run (0.5, sr, nullptr, nullptr);
+            check (r.st (StActive) < 0.5f, "nothing changes with only a reference");
+            r.ext[ExtBase + ExtHasMine] = 1;
+            r.run (1.0, sr, nullptr, nullptr);
+            Analyzer outA, refA; outA.prepare (sr); refA.prepare (sr);
+            r.run (16.0, sr, nullptr, nullptr, &outA);
+            {
+                // what the reference really is, measured the same way
+                Rng g2; std::vector<float> x ((size_t) sr * 16);
+                Biquad pk2 = pk, sh2 = sh; pk2.reset(); sh2.reset();
+                for (auto& y : x) y = sh2.tick (pk2.tick (0.1f * g2.bi(), 0), 0);
+                refA.push (x.data(), (int) x.size());
+            }
+            float o[kBands], rf[kBands]; outA.curve (o); refA.curve (rf);
+            double mo = 0, mr = 0; int n = 0;
+            for (int b = 0; b < kBands; ++b) if (bandHz (b) >= 40.0f && bandHz (b) <= 12000.0f) { mo += o[b]; mr += rf[b]; ++n; }
+            float worst = 0.0f;
+            for (int b = 0; b < kBands; ++b) if (bandHz (b) >= 40.0f && bandHz (b) <= 12000.0f) worst = std::max (worst, std::abs ((o[b] - float (mo / n)) - (rf[b] - float (mr / n))));
+            std::printf ("  match   worst band error after matching: %.2f dB\n", worst);
+            check (worst < 1.5f, "the matched sound lands within 1.5 dB of the reference");
+            check (r.st (StActive) > 0.5f && r.st (StCorr + 19) > 5.0f, "the curve shows a boost near 2 kHz");
+            // Amount 0 = untouched
+            r.v[0] = 0;
+            r.run (1.0, sr, nullptr, nullptr);
+            std::vector<float> in (mbs);
+            for (int i = 0; i < mbs; ++i) { in[(size_t) i] = 0.1f * r.rng.bi(); r.L[(size_t) i] = r.R[(size_t) i] = in[(size_t) i]; }
+            r.fx->process (r.L.data(), r.R.data(), mbs, r.v, r.ctx);
+            bool same = true; for (int i = 0; i < mbs; ++i) same &= r.L[(size_t) i] == in[(size_t) i];
+            check (same, "Amount 0 leaves the sound untouched");
+            r.v[5] = 6.0f;
+            r.run (0.5, sr, nullptr, nullptr);
+            for (int i = 0; i < mbs; ++i) r.L[(size_t) i] = r.R[(size_t) i] = 0.1f;
+            r.fx->process (r.L.data(), r.R.data(), mbs, r.v, r.ctx);
+            check (std::abs (r.L[mbs - 1] - 0.1f * 1.99526f) < 1.0e-3f, "Output +6 dB doubles the level");
+            r.fx->command (CmdLearnMine); r.run (0.5, sr, nullptr, nullptr); r.fx->command (CmdCancel); r.run (0.1, sr, nullptr, nullptr);
+            check ((int) r.st (StLearning) == 0 && (int) r.st (StSerial) == 2, "Cancel learns nothing");
+        }
+        // c. at 44.1 and 96 kHz too; nothing blows up with extreme curves
+        for (double rate : { 44100.0, 96000.0 })
+        {
+            MRig r (rate, 512);
+            for (int b = 0; b < kBands; ++b) { r.ext[ExtBase + ExtRef + b] = (b % 2) ? 40.0f : -40.0f; r.ext[ExtBase + ExtMine + b] = 0.0f; }
+            r.ext[ExtBase + ExtHasRef] = r.ext[ExtBase + ExtHasMine] = 1;
+            r.v[2] = 20; r.v[3] = 20000; r.v[4] = 24;
+            Analyzer a; a.prepare (rate);
+            r.run (2.0, rate, nullptr, nullptr, &a);
+            bool fin = true; for (int i = 0; i < 512; ++i) fin &= std::isfinite (r.L[(size_t) i]) && std::abs (r.L[(size_t) i]) < 100.0f;
+            check (fin, rate < 50000 ? "44.1 kHz: a wild curve stays stable" : "96 kHz: a wild curve stays stable");
+        }
+        // d. through the engine: settings in the high ext range, read-outs back
+        {
+            Engine eng; Params P;
+            for (int s = 0; s < kNumSlots; ++s)
+            {
+                P.type[s] = s == 0 ? float (FxToneMatch) : 0.0f; P.byp[s] = 0; P.mix[s] = 100; P.lvl[s] = 0;
+                const auto& info = getInfo (s == 0 ? FxToneMatch : 0);
+                for (int k = 0; k < kParamsPerSlot; ++k) P.p[s][k] = info.params[k].name ? paramToNorm (info.params[k], info.params[k].def) : 0.0f;
+                SlotParamRefs rf; rf.type = &P.type[s]; rf.bypass = &P.byp[s]; rf.mix = &P.mix[s]; rf.level = &P.lvl[s];
+                for (int k = 0; k < kParamsPerSlot; ++k) rf.p[k] = &P.p[s][k];
+                eng.setSlotParams (s, rf);
+            }
+            eng.setGlobalParams (&P.in, &P.out, &P.gmix);
+            eng.prepare (sr, 256);
+            for (int b = 0; b < kBands; ++b) { eng.setSlotExt (0, ExtBase + ExtRef + b, b == 20 ? 6.0f : 0.0f); eng.setSlotExt (0, ExtBase + ExtMine + b, 0.0f); }
+            eng.setSlotExt (0, ExtBase + ExtHasRef, 1); eng.setSlotExt (0, ExtBase + ExtHasMine, 1);
+            std::vector<float> L (256), R (256); Context ctx; ctx.sampleRate = sr; Rng g;
+            for (int b = 0; b < 100; ++b) { for (int i = 0; i < 256; ++i) L[(size_t) i] = R[(size_t) i] = 0.1f * g.bi(); eng.process (L.data(), R.data(), 256, ctx); }
+            check (eng.getSlotStatusX (0, StActive) > 0.5f && eng.getSlotStatusX (0, StCorr + 20) > 3.0f, "engine: curves in, the EQ and its read-outs out");
+        }
+        std::printf ("tone match: %s\n", mf ? "FAILED" : "all OK");
+        failures += mf;
     }
 
     std::printf ("\n%s (%d failures)\n", failures ? "FAILED" : "ALL OK", failures);

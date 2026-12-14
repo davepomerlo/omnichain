@@ -19,3 +19,4 @@
     { "Heavy Distortion", -60.0 },
     { "Boost / Drive", -60.0 },
     { "Bass Preamp", -60.0 },
+    { "Tone Match", -60.0 },

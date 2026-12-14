@@ -3842,6 +3842,7 @@ std::unique_ptr<Effect> createEffect (int type)
         case FxHeavy:      e.reset (new HeavyFx()); break;
         case FxBoost:      e.reset (new BoostDriveFx()); break;
         case FxBassPre:    e.reset (new BassPreFx()); break;
+        case FxToneMatch:  e = createToneMatch(); break;
         default:           e.reset (new NoneFx()); type = FxNone; break;
     }
     e->type = type;

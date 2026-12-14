@@ -62,7 +62,7 @@ public:
     }
     float getSlotStatus (int s, int k) const { return slots[(size_t) s].status[k].load (std::memory_order_relaxed); }
     // Per-slot settings that are not knobs (the Looper's), and the larger read-out an effect can publish for its own view
-    static constexpr int kSlotExt = 64, kSlotStatusX = 256;
+    static constexpr int kSlotExt = 128, kSlotStatusX = 256;
     void setSlotExt (int s, int k, float v) { if (s >= 0 && s < kNumSlots && k >= 0 && k < kSlotExt) slots[(size_t) s].ext[k].store (v, std::memory_order_relaxed); }
     float getSlotExt (int s, int k) const { return slots[(size_t) s].ext[k].load (std::memory_order_relaxed); }
     float getSlotStatusX (int s, int k) const { return k >= 0 && k < kSlotStatusX ? slots[(size_t) s].statusX[k].load (std::memory_order_relaxed) : 0.0f; }
