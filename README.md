@@ -83,6 +83,24 @@ cp -r OmniChain.vst3 ~/.vst3/ && cp -r OmniChain.lv2 ~/.lv2/ && cp OmniChain.cla
 The standalone app (`OmniChain.exe` / `OmniChain.app` / `OmniChain`) lets you plug your guitar interface in and play with no DAW needed.
 Set the audio device under *Options → Audio/MIDI settings*.
 
+## New in 2.9: a four-track Looper
+
+The Looper is rebuilt around the best looper pedals and plugins. Press **Open** on its slot (or **Looper**, bottom left).
+See [Looper](https://davepomerlo.github.io/omnichain/manual.html#looper) in the manual.
+
+* **Four stereo tracks** sharing about **8 minutes 45 seconds** (at 48 kHz; was 45 s), each with its own waveform,
+  level, pan, mute, reverse, speed (1/4x to 2x) and one-shot.
+* **Unlimited undo / redo** of overdub layers, instant however long the loop. **x2** and **1/2** the length.
+* **Quantize** to the beat, bar or first loop, with a countdown. Presses up to 0.12 s late still land on the beat.
+* **Tracks follow track 1**: they start on its downbeat and are whole multiples of its length.
+* **Overdub or Replace** (punch in); after recording go to **Play**, **Overdub** or **Play + next track**.
+* **Fade in / out, tape start / stop, stop at the end of the loop**, tape-style speed glides, **one track at a time** for song parts.
+* **DAW transport follow** (plugin): loops stop and start with your DAW and stay locked to its bars.
+* **Tempo from the first loop** (app), and the metronome now counts on the same beat clock as the Looper's quantize.
+* **Save tracks as WAV, load or drop audio files into tracks.**
+* **MIDI footswitches** for every Looper button and track; the Footswitch knob adds double-tap = stop all, hold 3 s = clear.
+* Loops survive the host re-preparing audio at the same sample rate (e.g. FL Studio after a buffer size change).
+
 ## New in 2.9: ready for bass
 
 OmniChain now covers electric bass properly, down to the low B of a 5- or 6-string (30.9 Hz).
@@ -454,7 +472,7 @@ expression pedal. Any other knob can be linked the same way, for example Freeze 
 | New in 1.2 | **Wah Pedal** (Cry Baby, Vox, Wide, Bass; pedal, auto, LFO or tempo sweep), **Freeze Pad**, **Step Filter**, **Harmonic Arp**, **Sympathetic Strings**, **Spiral Delay**, **Ghost Verb**, **Amp Feedback** |
 | New in 1.3 | **Tap Ensemble** (8-tap Holdsworth-style chorus), **Guitar Synth** (pitch-tracking synth), **Barber Pole**, **Radio Tuner**, **Orbit**, **Melt**, **Chaos Echo** |
 | New in 2.0: compressors | **FET 76** (with All-In mode), **Opto Leveler**, **Bus Compressor**, **Pedal Compressor**, **Tube Vari-Mu**, **Multiband** (3 bands, phase-aligned) |
-| New in 2.0: effects | **Looper** (45 s, overdub, half/double speed, reverse, bar-synced), **Frequency Shifter**, **Wavefolder**, **Hyper Unison**, **Glass Bells**, **Vinyl**, **Underwater**, **Exciter**, **Doubler**, **Acoustic Simulator** |
+| New in 2.0: effects | **Looper** (45 s, overdub, half/double speed, reverse, bar-synced; four tracks and about 9 minutes since 2.9), **Frequency Shifter**, **Wavefolder**, **Hyper Unison**, **Glass Bells**, **Vinyl**, **Underwater**, **Exciter**, **Doubler**, **Acoustic Simulator** |
 | New in 2.1 | **Prism Shifter**, **Dream Loop**, **Microverse**, plus the redesigned **Looper** |
 | New in 2.2 | **Delay** rebuilt with 15 types (Flashback 2 X4 / DD-8 inspired), Tap, Twist and trails |
 | New in 2.3 | Typed knob values, typed delay time / tempo, offline-first TONE3000 downloads inbox |

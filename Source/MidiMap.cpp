@@ -115,10 +115,7 @@ String OmniChainProcessor::describeMidiTarget (const String& t)
         if (what == "mix") return slot + ": mix";
         if (what == "tap") return slot + ": tap tempo";
         if (what == "twist") return slot + ": Twist (hold)";
-        if (what == "loop.main") return slot + ": record / play / overdub";
-        if (what == "loop.play") return slot + ": play / stop";
-        if (what == "loop.undo") return slot + ": undo / redo";
-        if (what == "loop.clear") return slot + ": clear";
+        if (what.startsWith ("loop.")) return slot + ": " + describeLooperAction (what.substring (5));
         if (what.startsWithChar ('p'))
         {
             const int k = what.substring (1).getIntValue() - 1;
@@ -206,11 +203,7 @@ void OmniChainProcessor::runMidiAction (const MidiBinding& b, float value, bool 
             else if (isPositiveAndBelow (s, oc::kNumSlots))
             {
                 if (what == "tap") tapDelay (s, timeMs);
-                else if (getSlotType (s) == oc::FxLooper)
-                {
-                    const int st = (int) engine.getSlotStatus (s, 0);
-                    engine.sendCommand (s, what == "loop.main" ? 8 : what == "loop.play" ? ((st == 3 || st == 4) ? 2 : 3) : what == "loop.undo" ? 4 : 5);
-                }
+                else if (what.startsWith ("loop.")) looperAction (s, what.substring (5));
             }
             break;
         case MidiTargetKind::Unknown: break;

@@ -49,9 +49,31 @@ public:
     void setSlotResource (int slot, std::shared_ptr<const Resource> r);
     std::shared_ptr<const Resource> getSlotResource (int slot);
 
-    // Momentary command for the effect in a slot (delivered on the audio thread before its next block)
-    void sendCommand (int slot, int cmd) { if (slot >= 0 && slot < kNumSlots) slots[(size_t) slot].cmd.store (cmd, std::memory_order_release); }
+    // Momentary commands for the effect in a slot, delivered in order on the audio thread before its next block.
+    // One sender thread (the message thread); up to 31 can wait.
+    void sendCommand (int slot, int cmd)
+    {
+        if (slot < 0 || slot >= kNumSlots) return;
+        auto& s = slots[(size_t) slot];
+        const int w = s.cmdW.load (std::memory_order_relaxed), next = (w + 1) & (kCmdQ - 1);
+        if (next == s.cmdR.load (std::memory_order_acquire)) return;     // full: drop
+        s.cmdQ[w].store (cmd, std::memory_order_relaxed);
+        s.cmdW.store (next, std::memory_order_release);
+    }
     float getSlotStatus (int s, int k) const { return slots[(size_t) s].status[k].load (std::memory_order_relaxed); }
+    // Per-slot settings that are not knobs (the Looper's), and the larger read-out an effect can publish for its own view
+    static constexpr int kSlotExt = 64, kSlotStatusX = 256;
+    void setSlotExt (int s, int k, float v) { if (s >= 0 && s < kNumSlots && k >= 0 && k < kSlotExt) slots[(size_t) s].ext[k].store (v, std::memory_order_relaxed); }
+    float getSlotExt (int s, int k) const { return slots[(size_t) s].ext[k].load (std::memory_order_relaxed); }
+    float getSlotStatusX (int s, int k) const { return k >= 0 && k < kSlotStatusX ? slots[(size_t) s].statusX[k].load (std::memory_order_relaxed) : 0.0f; }
+    // Hand audio to / take audio from the effect in a slot (one at a time per slot). false if one is already waiting.
+    // The caller keeps ownership; it must not free t until t->state is 2 or 3.
+    bool postTransfer (int s, AudioTransfer* t)
+    {
+        if (s < 0 || s >= kNumSlots || t == nullptr) return false;
+        AudioTransfer* none = nullptr;
+        return slots[(size_t) s].xfer.compare_exchange_strong (none, t, std::memory_order_acq_rel);
+    }
     float getSlotMeter (int s) const { return slots[(size_t) s].meter.load (std::memory_order_relaxed); }
     float takeInPeak()  { return inPeak.exchange (0.0f); }
     float takeOutPeak() { return outPeak.exchange (0.0f); }
@@ -87,6 +109,7 @@ public:
     }
 
 private:
+    static constexpr int kCmdQ = 32;
     struct Slot
     {
         Effect* active = nullptr;
@@ -99,8 +122,13 @@ private:
         bool wasIdle = true, snap = true;
         bool tailLive = false; int tailQuiet = 0;   // trails: still ringing after bypass?
         std::atomic<float> meter { 0.0f };
-        std::atomic<int> cmd { 0 };
+        std::atomic<int> cmdQ[kCmdQ] {};
+        std::atomic<int> cmdW { 0 }, cmdR { 0 };
         std::atomic<float> status[4] {};
+        std::atomic<float> ext[kSlotExt] {};
+        float extNow[kSlotExt] = {};
+        std::atomic<float> statusX[kSlotStatusX] {};
+        std::atomic<AudioTransfer*> xfer { nullptr };
     };
 
     void processChunk (float* L, float* R, int n, const Context& ctx);

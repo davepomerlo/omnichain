@@ -2,6 +2,8 @@
 #include "../Source/dsp/Engine.h"
 #include "../Source/dsp/Convolver.h"
 #include "../Source/dsp/NamEffect.h"
+#include "../Source/dsp/Looper.h"
+#include <functional>
 #include "json.hpp"
 #include <filesystem>
 #include <fstream>
@@ -425,6 +427,248 @@ int main (int argc, char** argv)
             std::printf ("mod random chains: peak %.2f %s\n", worst, worst < 32.0f ? "OK" : "<-- FAIL");
             if (worst >= 32.0f) ++failures;
         }
+    }
+
+
+    // ---------- 6. Looper: tracks, layers, quantize, sync, DAW transport, x2 / half, transfers, memory full ----------
+    {
+        using namespace oc::loop;
+        int lf = 0;
+        auto check = [&] (bool ok, const char* what) { std::printf ("  looper %-58s %s\n", what, ok ? "OK" : "<-- FAIL"); if (! ok) ++lf; };
+        struct Rig
+        {
+            std::unique_ptr<Effect> fx; float v[kParamsPerSlot] = { 0, 100, 100, 1, 0, 0, 0, 0 }; float ext[64] = {};
+            Context ctx; double sr; int bs; int64_t t = 0; std::vector<float> L, R;
+            Rig (double s, int b) : sr (s), bs (b), L ((size_t) b), R ((size_t) b)
+            { fx = createEffect (FxLooper); fx->prepare (sr, bs); fx->ext = ext; ctx.sampleRate = sr; ctx.bpm = 120; }
+            // runs whole blocks; returns the output of the last block in L / R; in(t) gives the input
+            double run (double seconds, const std::function<float (int64_t)>& in, bool advanceBeats = true, double* outRms = nullptr)
+            {
+                const int blocks = std::max (1, (int) std::lround (seconds * sr / bs));
+                double acc = 0; long cnt = 0;
+                for (int b = 0; b < blocks; ++b)
+                {
+                    for (int i = 0; i < bs; ++i) { const float x = in (t + i); L[(size_t) i] = x; R[(size_t) i] = x; }
+                    fx->process (L.data(), R.data(), bs, v, ctx);
+                    for (int i = 0; i < bs; ++i) { acc += L[(size_t) i] * L[(size_t) i]; ++cnt; }
+                    t += bs;
+                    if (advanceBeats) ctx.beatPos += bs * ctx.bpm / 60.0 / sr;
+                }
+                if (outRms) *outRms = std::sqrt (acc / std::max (1L, cnt));
+                return double (blocks) * bs / sr;
+            }
+            float st (int k) const { return fx->statusX[k]; }
+            float ts (int tr, int k) const { return fx->statusX[trackStatus (tr, k)]; }
+            void cmd (int code, int tr = -1) { fx->command (command (code, tr)); }
+        };
+        auto sine = [] (double hz, float amp, double sr) { return [=] (int64_t t) { return amp * (float) std::sin (k2Pi * hz * double (t) / sr); }; };
+        auto silence = [] (int64_t) { return 0.0f; };
+        const int lbs = 128;
+
+        // a. record / close / play back; memory size
+        {
+            Rig r (sr, lbs);
+            check (r.st (StMemSeconds) > 400.0f, "pool holds over 6.5 minutes at 48 kHz");
+            r.cmd (CmdMain); r.run (1.0, sine (220, 0.3f, sr));
+            check ((int) r.ts (0, TsState) == Recording, "records on the first press");
+            r.cmd (CmdMain); r.run (0.01, silence);
+            check ((int) r.ts (0, TsState) == Playing && std::fabs (r.ts (0, TsLen) - 1.0f) < 0.01f, "closes into Play, 1.0 s long");
+            double rms = 0; r.run (1.0, silence, true, &rms);
+            check (std::fabs (rms - 0.3 / std::sqrt (2.0)) < 0.02, "plays the take back at its level");
+        }
+        // b. layers: three overdubs, undo twice, redo once, a new dub clears redo
+        {
+            Rig r (sr, lbs);
+            r.cmd (CmdMain); r.run (1.0, sine (110, 0.2f, sr)); r.cmd (CmdMain); r.run (0.01, silence);
+            const double len = r.ts (0, TsLen);
+            double base = 0; r.run (len, silence, true, &base);
+            const double hz[3] = { 330, 550, 770 };
+            double after[3] = {};
+            for (int k = 0; k < 3; ++k)
+            {
+                r.cmd (CmdMain); r.run (len, sine (hz[k], 0.2f, sr)); r.cmd (CmdMain);
+                r.run (len, silence, true, &after[k]);
+            }
+            check ((int) r.ts (0, TsUndo) == 3 && after[2] > after[1] && after[1] > after[0] && after[0] > base, "three overdubs make three layers");
+            r.cmd (CmdUndo); r.cmd (CmdUndo); double u = 0; r.run (len, silence, true, &u);
+            check ((int) r.ts (0, TsUndo) == 1 && (int) r.ts (0, TsRedo) == 2 && std::fabs (u - after[0]) < 0.01, "undo twice: back to the first overdub");
+            r.cmd (CmdRedo); double rd = 0; r.run (len, silence, true, &rd);
+            check ((int) r.ts (0, TsUndo) == 2 && (int) r.ts (0, TsRedo) == 1 && std::fabs (rd - after[1]) < 0.01, "redo: second overdub is back");
+            r.cmd (CmdMain); r.run (0.3, sine (990, 0.2f, sr)); r.cmd (CmdMain); r.run (0.01, silence);
+            check ((int) r.ts (0, TsUndo) == 3 && (int) r.ts (0, TsRedo) == 0, "a new overdub replaces the redo steps");
+            r.cmd (CmdMain); r.cmd (CmdMain); r.run (0.01, silence);
+            check ((int) r.ts (0, TsUndo) == 3, "an overdub with nothing in it is no undo step");
+            for (int k = 0; k < 3; ++k) r.cmd (CmdUndo);
+            double b2 = 0; r.run (len, silence, true, &b2);
+            check ((int) r.ts (0, TsUndo) == 0 && std::fabs (b2 - base) < 0.01, "undo all the way back to the first take");
+        }
+        // c. quantize to the bar (120 bpm, 4/4: a bar is 2 s), late presses forgiven
+        {
+            Rig r (sr, lbs); r.ext[OptQuant] = 2;
+            r.run (0.25, silence);                                         // beat 0.5
+            r.cmd (CmdMain); r.run (0.05, silence);
+            check ((int) r.ts (0, TsState) == Armed && (int) r.ts (0, TsPending) == PendRec && r.ts (0, TsWait) > 1.5f, "waits for the next bar");
+            r.run (1.75, sine (220, 0.3f, sr));                             // into bar 2 (beat 4)
+            check ((int) r.ts (0, TsState) == Recording, "starts on the bar");
+            r.run (2.45, sine (220, 0.3f, sr));                             // beat ~9.0: close waits for beat 12
+            r.cmd (CmdMain); r.run (0.05, sine (220, 0.3f, sr));
+            check ((int) r.ts (0, TsPending) == PendClose, "close waits for the bar line");
+            r.run (2.0, silence);
+            check ((int) r.ts (0, TsState) == Playing && std::fabs (r.ts (0, TsLen) - 4.0f) < 1.0e-4f && (int) r.ts (0, TsBeats) == 8, "loop is exactly two bars");
+            // forgiven: a press 25 ms after the bar line counts as on it
+            Rig q (sr, lbs); q.ext[OptQuant] = 2;
+            q.ctx.beatPos = 3.99; q.cmd (CmdMain); q.run (2.03, sine (220, 0.3f, sr));   // starts on beat 4, now ~8.05
+            q.cmd (CmdMain); q.run (0.01, silence);
+            check ((int) q.ts (0, TsState) == Playing && std::fabs (q.ts (0, TsLen) - 2.0f) < 1.0e-4f, "a slightly late press closes on the bar it missed");
+        }
+        // d. tracks 2-4 follow the first loop: start on its downbeat, whole multiples of its length
+        {
+            Rig r (sr, lbs);
+            r.cmd (CmdMain); r.run (0.8, sine (220, 0.3f, sr)); r.cmd (CmdMain); r.run (0.3, silence);
+            const int mlen = (int) std::lround (r.ts (0, TsLen) * sr);
+            r.cmd (CmdSelect, 1); r.cmd (CmdMain); r.run (0.05, silence);
+            check ((int) r.st (StSelected) == 1 && (int) r.ts (1, TsState) == Armed && (int) r.ts (1, TsPending) == PendRec, "track 2 waits for the first loop's downbeat");
+            r.run (0.6, sine (330, 0.3f, sr));
+            check ((int) r.ts (1, TsState) == Recording && ((int) r.ts (1, TsFlags) & FlagSynced) != 0, "track 2 records, synced");
+            r.run (0.8 * 2.3, sine (330, 0.3f, sr));
+            r.cmd (CmdMain); r.run (1.0, silence);
+            const int len2 = (int) std::lround (r.ts (1, TsLen) * sr);
+            check ((int) r.ts (1, TsState) == Playing && std::abs (len2 - 3 * mlen) <= 1, "track 2 is exactly three first-loops long");
+            // both play in step: master at its downbeat <=> track 2 at a multiple
+            r.run (0.37, silence);
+            const double p0 = r.ts (0, TsPos), p1 = r.ts (1, TsPos);
+            const double ph1 = std::fmod (p1 * 3.0, 1.0);
+            check (std::fabs (ph1 - p0) < 0.01 || std::fabs (std::fabs (ph1 - p0) - 1.0) < 0.01, "track 2 stays in step with track 1");
+            // stop and play track 2: it comes back in step
+            r.cmd (CmdStop, 1); r.run (0.2, silence); r.cmd (CmdPlay, 1); r.run (0.33, silence);
+            const double q0 = r.ts (0, TsPos), q1 = std::fmod (r.ts (1, TsPos) * 3.0, 1.0);
+            check ((int) r.ts (1, TsState) == Playing && (std::fabs (q1 - q0) < 0.01 || std::fabs (std::fabs (q1 - q0) - 1.0) < 0.01), "restarted track 2 rejoins in step");
+            // single mode: playing one track stops the others
+            r.ext[OptPlayMode] = 1; r.cmd (CmdStop, 1); r.run (0.1, silence);
+            r.cmd (CmdPlay, 1); r.run (0.2, silence);
+            check ((int) r.ts (0, TsState) == Stopped && (int) r.ts (1, TsState) == Playing, "single mode: one track at a time");
+            r.cmd (CmdStopAll); r.run (0.1, silence);
+            check ((int) r.ts (0, TsState) == Stopped && (int) r.ts (1, TsState) == Stopped, "stop all");
+            r.cmd (CmdClearAll); r.run (0.01, silence);
+            check ((int) r.ts (0, TsState) == Empty && (int) r.ts (1, TsState) == Empty && (int) r.st (StMaster) == -1, "clear all");
+        }
+        // e. x2 and half, speed, reverse, one-shot, stop modes
+        {
+            Rig r (sr, lbs);
+            r.cmd (CmdMain); r.run (1.0, sine (220, 0.3f, sr)); r.cmd (CmdMain); r.run (0.05, silence);
+            const float l0 = r.ts (0, TsLen);
+            r.cmd (CmdDouble); r.run (0.3, silence);
+            check (std::fabs (r.ts (0, TsLen) - 2.0f * l0) < 1.0e-4f, "x2 doubles the loop");
+            r.cmd (CmdHalve); r.cmd (CmdHalve); r.run (0.05, silence);
+            check (std::fabs (r.ts (0, TsLen) - 0.5f * l0) < 1.0e-3f, "half, twice");
+            r.ext[trackOpt (0, TSpeed)] = -1; r.cmd (CmdRetrigger); r.run (0.1, silence);
+            const float a = r.ts (0, TsPos); r.run (0.1, silence); const float b = r.ts (0, TsPos);
+            check (std::fabs ((b - a) - 0.1f) < 0.01f, "half speed runs at half the rate");
+            r.ext[trackOpt (0, TSpeed)] = 0; r.ext[trackOpt (0, TReverse)] = 1; r.run (0.05, silence);
+            const float c = r.ts (0, TsPos); r.run (0.1, silence); const float d = r.ts (0, TsPos);
+            check (std::fmod (c - d + 1.0f, 1.0f) > 0.15f && std::fmod (c - d + 1.0f, 1.0f) < 0.25f, "reverse runs backwards");
+            r.ext[trackOpt (0, TReverse)] = 0; r.ext[trackOpt (0, TOneShot)] = 1; r.run (0.6, silence);
+            check ((int) r.ts (0, TsState) == Stopped, "one-shot stops at the end");
+            r.ext[trackOpt (0, TOneShot)] = 0;
+            r.ext[OptStopMode] = 1; r.ext[OptFadeSec] = 0.5f; r.cmd (CmdPlay); r.run (0.2, silence); r.cmd (CmdStop); r.run (0.3, silence);
+            check ((int) r.ts (0, TsState) == Playing && ((int) r.ts (0, TsFlags) & FlagStopping) != 0, "fade out takes its time");
+            r.run (0.3, silence);
+            check ((int) r.ts (0, TsState) == Stopped, "then stops");
+            r.ext[OptStopMode] = 2; r.cmd (CmdPlay); r.run (0.1, silence); r.cmd (CmdStop); r.run (0.4, silence);
+            check ((int) r.ts (0, TsState) == Stopped, "tape stop");
+            r.ext[OptStopMode] = 3; r.ext[OptStartMode] = 2; r.cmd (CmdPlay); r.run (0.1, silence); r.cmd (CmdStop); r.run (0.1, silence);
+            check ((int) r.ts (0, TsState) == Playing && (int) r.ts (0, TsPending) == PendStop, "stop at the loop's end waits");
+            r.run (0.6, silence);
+            check ((int) r.ts (0, TsState) == Stopped, "and stops there");
+        }
+        // f. save / load a track as audio (transfers)
+        {
+            Rig r (sr, lbs);
+            r.cmd (CmdMain); r.run (0.5, sine (440, 0.25f, sr)); r.cmd (CmdMain); r.run (0.01, silence);
+            AudioTransfer ex; ex.track = 0; ex.ch[0].resize (48000); ex.ch[1].resize (48000);
+            int res = 0; for (int k = 0; k < 100 && res == 0; ++k) res = r.fx->transfer (ex);
+            bool same = res == 1 && ex.frames == (int) std::lround (r.ts (0, TsLen) * sr);
+            for (int f = 400; f < ex.frames - 400 && same; f += 97) same = std::fabs (ex.ch[0][(size_t) f] - 0.25f * (float) std::sin (k2Pi * 440.0 * f / sr)) < 1.0e-4f;
+            check (same, "export gives the take back sample for sample");
+            AudioTransfer im; im.track = 2; im.import = true; im.ch[0] = ex.ch[0]; im.ch[1] = ex.ch[1]; im.ch[0].resize ((size_t) ex.frames); im.ch[1].resize ((size_t) ex.frames);
+            res = 0; for (int k = 0; k < 100 && res == 0; ++k) res = r.fx->transfer (im);
+            r.run (0.01, silence);
+            check (res == 1 && (int) r.ts (2, TsState) == Stopped && std::fabs (r.ts (2, TsLen) - r.ts (0, TsLen)) < 1.0e-4f, "import fills track 3 (stopped)");
+            AudioTransfer bad; bad.track = 3; bad.ch[0].resize (10); bad.ch[1].resize (10);
+            check (r.fx->transfer (bad) == -1, "exporting an empty track fails cleanly");
+        }
+        // g. DAW transport: stop with it, start again in the right place after a jump
+        {
+            Rig r (sr, lbs); r.ext[OptTransport] = 1; r.ext[OptQuant] = 2; r.ctx.playing = true;
+            r.cmd (CmdMain); r.run (0.05, silence);                          // beat 0.1: forgiven -> starts at beat 0
+            r.run (1.9, sine (220, 0.3f, sr)); r.cmd (CmdMain); r.run (0.2, silence);   // closes on beat 4
+            check ((int) r.ts (0, TsState) == Playing && std::fabs (r.ts (0, TsLen) - 2.0f) < 0.01f && ((int) r.ts (0, TsFlags) & FlagLocked) != 0, "a bar recorded with the DAW playing is locked to it");
+            r.ctx.playing = false; r.run (0.1, silence, false);
+            check ((int) r.ts (0, TsState) == Stopped, "stops with the DAW");
+            r.ctx.beatPos = 33.0; r.ctx.playing = true; r.run (0.01, silence);
+            check ((int) r.ts (0, TsState) == Playing && std::fabs (r.ts (0, TsPos) - 0.25f) < 0.02f, "starts again where the DAW's bar says (beat 1 of 4)");
+            r.ctx.beatPos = 42.0; r.run (0.01, silence);
+            check (std::fabs (r.ts (0, TsPos) - 0.5f) < 0.02f, "follows a jump in the DAW");
+        }
+        // h. footswitch: hold 1 s undoes the last layer (not the overdub the press itself began)
+        {
+            Rig r (sr, lbs);
+            auto pedal = [&] (bool down) { r.v[6] = down ? 1.0f : 0.0f; };
+            pedal (true); r.run (0.05, silence); pedal (false); r.run (1.0, sine (220, 0.3f, sr));
+            pedal (true); r.run (0.05, silence); pedal (false); r.run (0.6, silence);   // closed
+            pedal (true); r.run (0.05, silence); pedal (false); r.run (1.0, sine (330, 0.3f, sr));   // dub
+            pedal (true); r.run (0.05, silence); pedal (false); r.run (0.6, silence);   // end dub
+            check ((int) r.ts (0, TsUndo) == 1, "pedal: record, close, overdub");
+            pedal (true); r.run (1.3, silence); pedal (false); r.run (0.1, silence);
+            check ((int) r.ts (0, TsUndo) == 0 && (int) r.ts (0, TsRedo) == 1 && (int) r.ts (0, TsState) == Playing, "hold 1 s: the overdub is undone");
+            pedal (true); r.run (0.05, silence); pedal (false); r.run (0.1, silence);
+            pedal (true); r.run (0.05, silence); pedal (false); r.run (0.3, silence);
+            check ((int) r.ts (0, TsState) == Stopped || (int) r.ts (0, TsFlags) & FlagStopping, "double tap stops");
+            pedal (true); r.run (3.3, silence); pedal (false); r.run (0.05, silence);
+            check ((int) r.ts (0, TsState) == Empty, "hold 3 s clears the track");
+        }
+        // i. memory full: recording closes itself, overdubs and x2 keep working without undo, nothing breaks
+        {
+            Rig r (44100.0, 512);
+            const double total = r.st (StMemSeconds);
+            r.cmd (CmdMain); r.run (total + 2.0, sine (100, 0.2f, 44100.0));
+            std::printf ("  (memory %.1f s, loop %.1f s, used %.4f, state %d)\n", total, r.ts (0, TsLen), r.st (StMemUsed), (int) r.ts (0, TsState));
+            check ((int) r.ts (0, TsState) == Playing && r.ts (0, TsLen) > total - 0.2f && r.st (StMemUsed) > 0.999f, "recording stops when the memory is full");
+            r.cmd (CmdMain); r.run (2.0, sine (300, 0.2f, 44100.0)); r.cmd (CmdMain); r.cmd (CmdDouble); r.cmd (CmdSelect, 1); r.cmd (CmdMain);
+            double rms = 0; r.run (1.0, silence, true, &rms);
+            std::printf ("  (rms %.3f, track 2 state %d)\n", rms, (int) r.ts (1, TsState));
+            check (std::isfinite (rms) && rms > 0.05 && (int) r.ts (1, TsState) != Recording, "overdub, x2 and another track at full memory are safe");
+            r.cmd (CmdClear, 0); r.run (0.1, silence);
+            check (r.st (StMemUsed) < 0.01f, "clearing gives the memory back");
+        }
+        // j. through the engine: commands keep their order, settings and read-outs reach the UI
+        {
+            Params P; Engine eng;
+            for (int s = 0; s < kNumSlots; ++s)
+            {
+                P.type[s] = s == 0 ? float (FxLooper) : 0.0f; P.byp[s] = 0; P.mix[s] = 100; P.lvl[s] = 0;
+                const auto& info = getInfo (s == 0 ? FxLooper : 0);
+                for (int k = 0; k < kParamsPerSlot; ++k) P.p[s][k] = info.params[k].name ? paramToNorm (info.params[k], info.params[k].def) : 0.0f;
+                SlotParamRefs rf; rf.type = &P.type[s]; rf.bypass = &P.byp[s]; rf.mix = &P.mix[s]; rf.level = &P.lvl[s];
+                for (int k = 0; k < kParamsPerSlot; ++k) rf.p[k] = &P.p[s][k];
+                eng.setSlotParams (s, rf);
+            }
+            eng.setGlobalParams (&P.in, &P.out, &P.gmix);
+            eng.prepare (sr, 256);
+            std::vector<float> L (256, 0.1f), R (256, 0.1f); Context ctx; ctx.sampleRate = sr;
+            eng.sendCommand (0, command (CmdSelect, 2)); eng.sendCommand (0, command (CmdMain)); eng.setSlotExt (0, OptStopMode, 1.0f);
+            for (int b = 0; b < 200; ++b) { std::fill (L.begin(), L.end(), 0.1f); std::fill (R.begin(), R.end(), 0.1f); eng.process (L.data(), R.data(), 256, ctx); }
+            check ((int) eng.getSlotStatusX (0, StSelected) == 2 && (int) eng.getSlotStatusX (0, trackStatus (2, TsState)) == Recording && (int) eng.getSlotStatus (0, 0) == Recording,
+                   "engine: commands in order, read-outs for the UI");
+            AudioTransfer x; x.track = 2; x.ch[0].resize (sr * 2); x.ch[1].resize (sr * 2);
+            eng.sendCommand (0, command (CmdMain));
+            for (int b = 0; b < 4; ++b) eng.process (L.data(), R.data(), 256, ctx);
+            const bool posted = eng.postTransfer (0, &x);
+            for (int b = 0; b < 50 && x.state.load() < 2; ++b) eng.process (L.data(), R.data(), 256, ctx);
+            check (posted && x.state.load() == 2 && x.frames > 0, "engine: transfer finishes on the audio thread");
+        }
+        std::printf ("looper: %s\n", lf ? "FAILED" : "all OK");
+        failures += lf;
     }
 
     std::printf ("\n%s (%d failures)\n", failures ? "FAILED" : "ALL OK", failures);

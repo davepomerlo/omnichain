@@ -263,7 +263,7 @@ static const EffectInfo kInfos[NumEffectTypes] =
       { P ("Low Split", 60, 800, 180, Log, "Hz"), P ("High Split", 1000, 10000, 3000, Log, "Hz"), P ("Low Thresh", -50, 0, -24, Lin, "dB"),
         P ("Mid Thresh", -50, 0, -22, Lin, "dB"), P ("High Thresh", -50, 0, -24, Lin, "dB"), P ("Ratio", 1, 10, 3, Log, ":1"),
         P ("Speed", 0, 100, 50, Lin, "%"), P ("Makeup", 0, 18, 3, Lin, "dB") } },
-    { FxLooper, "Looper", "LOOP", CatUtility, 1.0f, "Up to 45 s, with overdub and undo. Use the buttons, or map a MIDI footswitch to Footswitch.",
+    { FxLooper, "Looper", "LOOP", CatUtility, 1.0f, "Four tracks, about 9 minutes, layered undo, quantize and sync. Press Open for every setting.",
       { C ("Mode", kLoopMode, 0), P ("Level", 0, 100, 100, Lin, "%"), P ("Keep", 0, 100, 100, Lin, "%"),
         C ("Speed", kLoopSpeed, 1), C ("Direction", kLoopDir, 0), C ("Length", kLoopBars, 0),
         C ("Footswitch", kPedalUD, 0), C ("Start", kRecStart, 0) } },

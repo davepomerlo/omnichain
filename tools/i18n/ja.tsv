@@ -67,7 +67,7 @@ Record new	新規録音
 Empty: press Record	空: 録音を押してください
 Erase the loop	ループを消去
 Undo the last overdub (press again to redo)	最後のオーバーダブを取り消し（もう一度押すとやり直し）
-Record, then close the loop, then overdub. A MIDI footswitch on the Footswitch knob does the same: double-tap stops, hold 1 s undoes.	録音してループを閉じ、オーバーダブします。Footswitchノブに割り当てたMIDIフットスイッチでも同じ操作ができます（ダブルタップで停止、1秒長押しで取り消し）。
+Record, then close the loop, then overdub. A MIDI footswitch on the Footswitch knob does the same: double-tap stops all, hold 1 s undoes, hold 3 s clears.	録音してループを閉じ、オーバーダブします。Footswitchノブに割り当てたMIDIフットスイッチでも同じ操作ができます（ダブルタップで全停止、1秒長押しで取り消し、3秒長押しで消去）。
 Free (Hz)	フリー (Hz)
 Sync #/#	同期 #/#
 Sync #/#D	同期 #/#D
@@ -304,7 +304,7 @@ Console-style glue for a mix, drum bus or the whole chain.	ミックス、ドラ
 Stompbox squeeze: endless sustain for clean picking and country snap.	コンパクトエフェクター風の圧縮。クリーンのピッキングに長いサステイン、カントリーのキレ。
 Tube compressor whose ratio rises the harder you push. Thick and gentle.	強く押し込むほどレシオが上がる真空管コンプ。太くておだやか。
 Three bands compressed separately: tame boomy lows or harsh highs alone.	3バンドを別々に圧縮。こもった低域や耳障りな高域だけを抑えます。
-Up to 45 s, with overdub and undo. Use the buttons, or map a MIDI footswitch to Footswitch.	最大45秒、オーバーダブと取り消し付き。ボタンを使うか、MIDIフットスイッチをFootswitchに割り当て。
+Four tracks, about 9 minutes, layered undo, quantize and sync. Press Open for every setting.	4トラック・約9分、何段階もの取り消し、クオンタイズと同期。「開く」ですべての設定へ。
 Shifts every frequency by the same Hz: metallic, detuned, spiralling with feedback.	すべての周波数を同じHzだけずらします。金属的、デチューン、フィードバックで螺旋状に。
 Synth-style folding distortion: glassy, hollow and wild, 4x oversampled.	シンセ風のウェーブフォールディング歪み。ガラスのよう、空洞的、ワイルド。4倍オーバーサンプリング。
 Up to seven detuned copies spread wide: one guitar becomes a section.	最大7つのデチューンしたコピーを広げます。1本のギターがセクションに。
@@ -389,3 +389,113 @@ Everything (full range)	全帯域（そのまま）
 A: lows, B: highs (crossover)	A: 低域、B: 高域（クロスオーバー）
 Crossover: path A gets only the lows and path B only the highs, e.g. a clean bass low end with a drive on the highs	クロスオーバー: パスAには低域だけ、パスBには高域だけを送ります。例: ベースの低域はクリーンのまま、高域だけに歪みをかける
 Crossover frequency: below it goes to path A, above it to path B (150-250 Hz suits most basses)	クロスオーバー周波数: これより下はパスA、上はパスBへ（多くのベースには150〜250 Hzが合います）
+# Looper (v2.9)
+Tracks 2-4	トラック2〜4
+Follow track 1	トラック1に合わせる
+Own length	独立した長さ
+Follow track 1: the other tracks start on the first loop's downbeat and are whole multiples of its length, so everything stays in time	トラック1に合わせる: ほかのトラックは最初のループの頭から始まり、長さはその整数倍になるので、全体がずれません
+Quantize	クオンタイズ
+Beat	拍
+Bar	小節
+Loop	ループ
+Record, play and stop on the next beat, bar, or the first loop's downbeat. A press up to 0.12 s late still counts as on time.	次の拍・小節、または最初のループの頭で録音・再生・停止します。0.12秒までの遅れは間に合ったものとして扱います。
+After recording	録音後
+Play, next track	再生して次のトラックへ
+What closing a loop does: play it, go straight into overdub, or play it and select the next track (one-pedal looping)	ループを閉じたときの動作: 再生する、そのままオーバーダブする、または再生して次のトラックを選ぶ（ペダル1つでのルーピング）
+Overdub mode	オーバーダブ方式
+Add on top	重ねる
+Add on top layers your playing over the loop. Replace punches in: the old take is muted and replaced while you overdub.	重ねる: 演奏をループの上に重ねます。置き換え: パンチインです。オーバーダブ中は前のテイクが消え、新しい演奏に置き換わります。
+Start mode	開始のしかた
+Instant	即座に
+Fade in	フェードイン
+Tape start	テープスタート
+How a track starts playing	トラックの再生の始まり方
+Stop mode	停止のしかた
+Fade out	フェードアウト
+Tape stop	テープストップ
+End of loop	ループの終わりで
+How a track stops: at once, fading, slowing down like tape, or when it reaches its end	トラックの止まり方: すぐに、フェードアウト、テープのように減速、またはループの終わりで
+Speed changes	速度の変化
+Tape glide	テープ風グライド
+Tape glide: speed and reverse changes swoop like a tape machine	テープ風グライド: 速度やリバースの切り替えがテープのように滑らかに変化します
+Play tracks	トラックの再生
+Together	同時に
+One at a time	1つずつ
+One at a time: starting a track stops the others, for verse / chorus parts	1つずつ: トラックを再生するとほかのトラックが止まります（Aメロ / サビなどのパートに）
+DAW transport	DAWのトランスポート
+Ignore	無視
+Follow	追従
+Follow: loops stop and start with your DAW, and loops recorded on the beat grid stay locked to its bars	追従: ループがDAWの再生・停止に合わせて止まり・始まり、拍のグリッドで録ったループはDAWの小節に同期し続けます
+App tempo	アプリのテンポ
+Don't change	変えない
+From first loop	最初のループから
+From first loop: the first loop you record sets the app's tempo, so the metronome, delays and quantize follow it	最初のループから: 最初に録ったループでアプリのテンポを決めます。メトロノーム、ディレイ、クオンタイズがそれに合わせます。
+Fade time	フェード時間
+How long fades and tape starts / stops take	フェードとテープスタート / ストップにかかる時間
+No loop	ループなし
+Waiting	待機中
+Stopping	停止しています
+Working...	処理中...
+Replacing	置き換え中
+1-shot	ワンショット
+Mute	ミュート
+Muted	ミュート中
+Open	開く
+Play all	すべて再生
+Stop all	すべて停止
+Clear all	すべて消去
+Next track	次のトラック
+Save all	すべて保存
+Loops folder	ループフォルダ
+Add a Looper	Looperを追加
+Track %1	トラック %1
+Slot %1	スロット %1
+%1 bars	%1小節
+%1 beats	%1拍
+Overdubs: %1	オーバーダブ: %1
+Overdubs: %1 (redo: %2)	オーバーダブ: %1（やり直し: %2）
+follows track 1	トラック1に追従
+locked to the bars	小節に同期
+Memory: %1 of %2 left	メモリ: 残り %1 / %2
+Memory full: oldest undo steps were dropped	メモリがいっぱい: 古い取り消し履歴を削除しました
+Recording starts in %1	%1後に録音開始
+Loop closes in %1	%1後にループを閉じます
+Starts in %1	%1後に開始
+Stops in %1	%1後に停止
+Empty: press Record, or drop an audio file here	空: 録音を押すか、ここにオーディオファイルをドロップ
+There's no Looper in the chain yet.	チェーンにまだLooperがありません。
+Waiting for the beat...	拍を待っています...
+The Looper: four tracks, waveforms, quantize, sync, fades, saving loops	Looper: 4トラック、波形、クオンタイズ、同期、フェード、ループの保存
+Record, close the loop, overdub (right-click: MIDI learn)	録音、ループを閉じる、オーバーダブ（右クリック: MIDIラーン）
+Undo the newest overdub layer (as many times as you like)	最新のオーバーダブを取り消し（何度でも）
+Bring back the layer you undid	取り消したオーバーダブを戻す
+Double the loop's length (it repeats once), to play longer phrases over it	ループの長さを2倍に（1回繰り返す形）。長いフレーズを重ねるときに
+Keep only the first half of the loop	ループの前半だけを残す
+Play this track backwards	このトラックを逆再生
+Play once, then stop (for intros, hits and endings)	1回だけ再生して停止（イントロ、キメ、エンディングに）
+Silence this track; it keeps running in time	このトラックを消音（タイミングは保ったまま）
+Save this track as a WAV file	このトラックをWAVファイルに保存
+Load an audio file into this track (or drop one on it)	オーディオファイルをこのトラックに読み込み（ドロップでも可）
+Speed: half speed is an octave down, double an octave up (with the Speed knob on top)	速度: 1/2倍で1オクターブ下、2倍で1オクターブ上（SPEEDノブの設定と掛け合わされます）
+Track level	トラックの音量
+Track pan	トラックのパン
+Play every track that has a loop	ループのあるトラックをすべて再生
+Stop every track	すべてのトラックを停止
+Erase every track	すべてのトラックを消去
+Select the next track (the slot's buttons and the footswitch act on the selected one)	次のトラックを選択（スロットのボタンとフットスイッチは選択中のトラックを操作します）
+Save every track as a WAV file in the Loops folder	すべてのトラックをWAVファイルとしてループフォルダに保存
+Right-click a button to give it a MIDI footswitch. Level, Keep, Speed and Length are knobs on the slot.	ボタンを右クリックするとMIDIフットスイッチを割り当てられます。Level、Keep、Speed、Lengthはスロットのノブです。
+Level, Keep (overdub feedback), Speed and Length are knobs on the slot; your DAW can automate them.	Level、Keep（オーバーダブのフィードバック）、Speed、Lengthはスロットのノブで、DAWからオートメーションできます。
+Nothing to save yet	まだ保存するものがありません
+All eight slots are in use: change one to Looper	8つのスロットがすべて使用中です。どれかをLooperに変えてください
+Save the loop as a WAV file	ループをWAVファイルとして保存
+Load an audio file into the track	オーディオファイルをトラックに読み込み
+No Looper in this slot	このスロットにLooperがありません
+Can't read this audio file	このオーディオファイルを読み込めません
+The audio isn't running	オーディオが動いていません
+Loaded %1 into track %2	%1をトラック%2に読み込みました
+Couldn't load %1	%1を読み込めませんでした
+Saved track %1 as %2	トラック%1を%2として保存しました
+Couldn't save %1	%1を保存できませんでした
+Track %1 has no loop to save	トラック%1には保存するループがありません
+Tempo set from the loop: %1 BPM	ループからテンポを設定: %1 BPM

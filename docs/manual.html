@@ -56,6 +56,7 @@
     nav.toc ol { columns: 2; border-left: 0; }
     nav.toc li a { padding-left: 0; }
   }
+  dl { margin: .4em 0 1em; } dt { font-weight: 600; margin-top: .7em; } dd { margin: .15em 0 0 1.2em; }
 </style>
 </head>
 <body>
@@ -79,6 +80,7 @@
     <li><a href="#bass">Playing bass</a></li>
     <li><a href="#tone3000">TONE3000 captures</a></li>
     <li><a href="#delay">Delay, tap and Twist</a></li>
+    <li><a href="#looper">Looper</a></li>
     <li><a href="#presets">Presets</a></li>
     <li><a href="#undo">Undo and A/B</a></li>
     <li><a href="#snapshots">Snapshots</a></li>
@@ -256,6 +258,44 @@
     <li><strong>Tap:</strong> tap twice or more. In free time it sets the delay time; when synced, it sets the tempo.</li>
     <li><strong>Twist:</strong> hold it for a performance swell. Repeats run away into oscillation, freeze, or bloom into a wash, depending on the type. Let go to return.</li>
     <li><strong>Sync:</strong> the Sync knob locks the time to the song tempo (from your DAW, or the app's tempo box).</li>
+  </ul>
+</section>
+
+<section id="looper">
+  <h2>Looper</h2>
+  <figure><img src="img/looper.jpg" width="1188" height="640" alt="The Looper view: four tracks with waveforms and buttons, and the looper settings above them" loading="lazy"><figcaption>The Looper view, with three tracks playing and track 2 overdubbing.</figcaption></figure>
+  <p>Put <span class="ui">Looper</span> in a slot. Where it sits decides what it records: at the end of the chain it records your finished sound (like a looper pedal after your pedalboard); first in the chain, later changes to the effects also change the loops. Turn on the slot's <span class="ui">Kill dry</span> (right-click its header) to hear only the loops.</p>
+  <h3>On the slot</h3>
+  <ul>
+    <li><strong>The big button</strong> works on the selected track: <span class="ui">Record</span>, <span class="ui">Close loop</span>, then <span class="ui">Overdub</span> / <span class="ui">Stop dub</span>. Then <span class="ui">Play / Stop</span>, <span class="ui">Undo</span> and <span class="ui">Clear</span>.</li>
+    <li><strong>Four small bars</strong> show the four tracks. Click one to select it.</li>
+    <li><strong>Open</strong> (or <span class="ui">Looper</span>, bottom left) opens the full Looper view.</li>
+    <li><strong>Knobs:</strong> Level (all loops), Keep (how much of the old loop stays each time you overdub, for loops that slowly fade), Speed (half / normal / double), Direction, Length (record exactly 1, 2, 4 or 8 bars, then play) and Start (Instantly, or On first note: it waits until you play).</li>
+  </ul>
+  <h3>The Looper view</h3>
+  <ul>
+    <li><strong>Four stereo tracks</strong> share about <strong>8 minutes 45 seconds</strong> of memory at 48 kHz (half that at 96 kHz). One loop can use all of it. The bar at the top shows what's left.</li>
+    <li><strong>Undo as far back as you like.</strong> Every overdub is a layer: <span class="ui">Undo</span> takes off the newest, again and again; <span class="ui">Redo</span> brings them back. Undo is instant however long the loop. When memory runs out, the oldest undo steps make room.</li>
+    <li><strong>x2</strong> doubles a loop's length (it plays twice, ready for a longer phrase on top). <strong>1/2</strong> keeps only the first half.</li>
+    <li><strong>Per track:</strong> Reverse, speed (1/4x, 1/2x, 1x, 2x: octaves down and up), 1-shot (plays once, for intros and endings), Mute (keeps running in time), level and pan.</li>
+    <li><strong>Save</strong> writes a track as a 24-bit WAV; <span class="ui">Save all</span> saves every track to the Loops folder (Music / OmniChain / Loops). <strong>Load</strong>, or dropping a WAV, AIFF, FLAC, OGG or MP3 on a track, puts that audio in it, for backing loops or to carry on later. Loops are not kept inside presets or projects, so save the ones you want.</li>
+  </ul>
+  <h3>Settings</h3>
+  <dl>
+    <dt>Tracks 2-4</dt><dd><span class="ui">Follow track 1</span> (default): the other tracks start recording on the first loop's downbeat and close on it, so they are always whole multiples of its length and stay in time. <span class="ui">Own length</span> lets every track be any length.</dd>
+    <dt>Quantize</dt><dd>Record, play and stop wait for the next <span class="ui">Beat</span>, <span class="ui">Bar</span> (from your DAW, or the app's tempo and metronome), or the first loop's downbeat (<span class="ui">Loop</span>). The track shows a countdown. A press up to 0.12 s late still counts as on time: the looper keeps the last moment of input, so the downbeat isn't lost.</dd>
+    <dt>After recording</dt><dd>What closing a loop does: <span class="ui">Play</span>, <span class="ui">Overdub</span> straight away, or <span class="ui">Play, next track</span> (it selects the next track, so one footswitch can build up all four).</dd>
+    <dt>Overdub mode</dt><dd><span class="ui">Add on top</span>, or <span class="ui">Replace</span>: the old take is silenced and replaced where you play (punch in).</dd>
+    <dt>Start mode / Stop mode, Fade time</dt><dd>Start instantly, fade in, or speed up like a tape machine. Stop instantly, fade out, slow to a halt (<span class="ui">Tape stop</span>), or at the end of the loop.</dd>
+    <dt>Speed changes</dt><dd><span class="ui">Tape glide</span> makes speed and reverse changes swoop.</dd>
+    <dt>Play tracks</dt><dd><span class="ui">One at a time</span> turns the tracks into song parts: starting one stops the others (with Quantize set to Loop, it switches on the downbeat).</dd>
+    <dt>DAW transport (plugin)</dt><dd><span class="ui">Follow</span>: loops stop when your DAW stops and start again when it plays. Loops recorded on the beat grid stay locked to the DAW's bars, even after you jump or loop in the song.</dd>
+    <dt>App tempo (app)</dt><dd><span class="ui">From first loop</span>: the first loop you record without a grid sets the app's tempo (to whole bars between 70 and 140 BPM), and the bar starts where the loop starts, so the metronome, synced delays and Quantize follow your loop.</dd>
+  </dl>
+  <h3>Footswitches</h3>
+  <ul>
+    <li><strong>One footswitch:</strong> link it to the slot's <span class="ui">Footswitch</span> knob (DAW MIDI learn, or in the app right-click the knob). Press: record / close / overdub / play. Double-tap: stop all. Hold 1 s: undo the last overdub. Hold 3 s: clear the track.</li>
+    <li><strong>More footswitches</strong> (app and OmniChain MIDI): right-click any button in the Looper view or on the slot, for example each track's Record and Play, <span class="ui">Next track</span>, <span class="ui">Stop all</span>, Reverse or Mute.</li>
   </ul>
 </section>
 

@@ -2,6 +2,7 @@
 #include <JuceHeader.h>
 #include "MidiMap.h"
 #include "dsp/Engine.h"
+#include "dsp/Looper.h"
 #include "Presets.h"
 #include "Tone3000.h"
 
@@ -177,6 +178,26 @@ public:
     static const char* const kModShapes[5];
 
     // ---- undo / redo and A/B compare: snapshots of the whole sound (knobs, effects, files) ----
+    // Looper (v2.9). Settings per slot (oc::loop::Opt): kept with the project and the app, not in presets or snapshots.
+    float getLoopOpt (int slot, int k) const;
+    void setLoopOpt (int slot, int k, float v);
+    // Buttons, MIDI and the Live view share these names: main, play, stop, rec, dub, undo, redo, clear, x2, half,
+    // retrig, reverse, mute, speed, oneshot (each with ".N" for track N, else the selected track), select.N, next, prev,
+    // stopall, playall, toggleall, clearall
+    void looperAction (int slot, const juce::String& action);
+    static juce::String describeLooperAction (const juce::String& action);
+    int findLooperSlot() const;                  // first slot holding a Looper, -1 if none
+    // save a track as a 24-bit WAV / load an audio file into a track: the copying happens on the audio thread in
+    // slices, then serviceLoopTransfers() (the timer) writes the file. loopMessage tells the Looper view how it went.
+    bool exportLoopTrack (int slot, int track, const juce::File& wav);
+    bool importLoopTrack (int slot, int track, const juce::File& audio, juce::String& error);
+    int exportAllLoops (int slot, const juce::File& folder);   // every track that has a loop; returns how many
+    static juce::File getLoopsFolder();
+    void serviceLoopTransfers();
+    bool loopTransfersPending() const { return ! loopJobs.empty(); }
+    juce::String loopMessage; int loopMessageSerial = 0;
+    juce::File lastLoopFile;
+
     juce::ValueTree captureSound();
     void applySound (const juce::ValueTree& snapshot);
     void historyTick (bool userEdit = true);     // message thread: records a step once an edit has settled
@@ -206,7 +227,13 @@ public:
     double cleanChecksum = 0.0;
 
 private:
-    void timerCallback() override { engine.service(); if (const int i = snapParamIndex(); i != activeSnap) switchSnapshot (i); }
+    void timerCallback() override
+    {
+        engine.service();
+        if (const int i = snapParamIndex(); i != activeSnap) switchSnapshot (i);
+        if (! loopJobs.empty()) serviceLoopTransfers();
+        tempoFromLoops();
+    }
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
     void setParamValue (juce::RangedAudioParameter* p, float normalised);
     void setSlotPath (int slot, const juce::String& path);
@@ -241,7 +268,16 @@ private:
     static constexpr int kTunerRing = 16384;   // >= YinTuner::samplesNeeded() at 192 kHz
     std::vector<float> tunerRing = std::vector<float> ((size_t) kTunerRing, 0.0f);
     std::atomic<int> tunerWrite { 0 };
-    double metroPos = 0.0; int metroBeat = -1; float clickEnv = 0.0f, clickPhase = 0.0f, clickFreq = 1400.0f;
+    juce::int64 metroLastBeat = 0; bool metroWasOn = false; float clickEnv = 0.0f, clickPhase = 0.0f, clickFreq = 1400.0f;
+    double hostBeat = 0.0;                        // the beat clock while no DAW is playing (looper quantize, metronome)
+    std::atomic<double> beatResync { -1.0 };     // >= 0: set the beat clock to this (tempo taken from a loop)
+    float loopOpts[oc::kNumSlots][oc::loop::kNumOpts] = {};
+    float tempoLoopLen[oc::kNumSlots] = {};
+    void pushLoopOpts();
+    void loadLoopOpts (const juce::ValueTree& st);
+    void tempoFromLoops();
+    struct LoopJob { std::unique_ptr<oc::AudioTransfer> x; int slot = 0; juce::File file; bool posted = false; double sampleRate = 0.0; };
+    std::vector<LoopJob> loopJobs;
     juce::TimeSliceThread writerThread { "OmniChain recorder" };
     std::unique_ptr<juce::AudioFormatWriter::ThreadedWriter> threadedWriter;
     juce::CriticalSection writerLock;
