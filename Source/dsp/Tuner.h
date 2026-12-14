@@ -17,12 +17,17 @@ struct TunerReading
 class YinTuner
 {
 public:
-    // x: most recent mono samples (oldest first). Uses at most 4096 samples.
+    static constexpr float kLowestHz = 26.0f;   // below a 5- or 6-string bass's low B (30.9 Hz) and drop A (27.5 Hz)
+    // high sample rates are decimated to keep the cost flat
+    static int decimation (double sampleRate) { return sampleRate > 60000.0 ? (sampleRate > 120000.0 ? 4 : 2) : 1; }
+    // samples to pass to detect(): 4096 after decimation, enough for two periods of the lowest note at every rate
+    static int samplesNeeded (double sampleRate) { return 4096 * decimation (sampleRate); }
+
+    // x: most recent mono samples (oldest first), ideally samplesNeeded() of them.
     TunerReading detect (const float* x, int n, double sampleRate)
     {
         TunerReading r;
-        // decimate high sample rates to keep the cost flat
-        int dec = sampleRate > 60000.0 ? (sampleRate > 120000.0 ? 4 : 2) : 1;
+        const int dec = decimation (sampleRate);
         const double sr = sampleRate / dec;
         buf.resize ((size_t) (n / dec));
         float peak = 0.0f;
@@ -36,7 +41,7 @@ public:
         if (peak < 0.003f) return r;    // too quiet
 
         const int N = (int) buf.size();
-        const int maxLag = std::min (N / 2, (int) (sr / 38.0));
+        const int maxLag = std::min (N / 2, (int) (sr / kLowestHz));
         const int minLag = std::max (2, (int) (sr / 1400.0));
         const int W = N - maxLag;
         if (W < 256 || maxLag <= minLag) return r;

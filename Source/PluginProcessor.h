@@ -76,6 +76,10 @@ public:
     static bool isIrFile (const juce::File& f)  { return f.hasFileExtension ("wav;aif;aiff;flac"); }
     static bool isNamFile (const juce::File& f) { return f.hasFileExtension ("nam"); }
     bool loadSlotFile (int slot, const juce::File& f);          // sets the slot type if needed
+    // loadSlotFile for a file the player picked: a bass cabinet IR also lowers the Cab IR Loader's Low Cut (still at its
+    // 70 Hz default) to 35 Hz so a bass keeps its fundamentals; a guitar IR afterwards puts it back.
+    bool loadSlotFileFromUser (int slot, const juce::File& f);
+    static bool looksLikeBassCab (const juce::File& f);
     void stepSlotFile (int slot, int delta);                    // next / previous file in the same folder
     juce::File getSlotFile (int slot) const;
     juce::File getSlotFileB (int slot) const;                   // Cab IR Loader: second IR blended with the first
@@ -148,7 +152,9 @@ public:
     void clearSnapshots();
 
     // ---- parallel routing: slots [split, merge) run as paths A and B, then merge (stored in the state, saved in presets) ----
-    struct Routing { bool parallel = false; int split = 0, merge = 4; juce::uint32 lanes = 0b1100; float levelA = -3.0f, levelB = -3.0f, panA = 0.0f, panB = 0.0f; };
+    // xoverHz > 0: split by frequency (path A = lows below it, path B = highs) instead of giving both paths everything
+    struct Routing { bool parallel = false; int split = 0, merge = 4; juce::uint32 lanes = 0b1100; float levelA = -3.0f, levelB = -3.0f, panA = 0.0f, panB = 0.0f, xoverHz = 0.0f; };
+    static constexpr float kXoverMinHz = 40.0f, kXoverMaxHz = 2000.0f;
     Routing getRouting() const;
     void setRouting (const Routing& r);
     void pushRoutingToEngine();
@@ -217,6 +223,7 @@ private:
     void reloadResourcesFromState();
     std::shared_ptr<const oc::Resource> loadIr (const juce::File& f, juce::String& error);
     juce::String slotError[oc::kNumSlots];
+    bool autoBassLowCut[oc::kNumSlots] = {};   // Low Cut was lowered for a bass IR by loadSlotFileFromUser
     juce::Array<double> tapTimes[oc::kNumSlots], tempoTaps;
     std::vector<juce::ValueTree> undoStack, redoStack;
     juce::ValueTree committed; juce::String committedSig;
@@ -231,7 +238,7 @@ private:
     int currentProgram = 0;
     std::vector<float> monoScratch;
 
-    static constexpr int kTunerRing = 8192;
+    static constexpr int kTunerRing = 16384;   // >= YinTuner::samplesNeeded() at 192 kHz
     std::vector<float> tunerRing = std::vector<float> ((size_t) kTunerRing, 0.0f);
     std::atomic<int> tunerWrite { 0 };
     double metroPos = 0.0; int metroBeat = -1; float clickEnv = 0.0f, clickPhase = 0.0f, clickFreq = 1400.0f;

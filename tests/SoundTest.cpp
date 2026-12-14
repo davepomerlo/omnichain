@@ -7,6 +7,7 @@
 #include "../Source/dsp/Engine.h"
 #include "../Source/dsp/Effects.h"
 #include "../Source/dsp/DspCommon.h"
+#include "../Source/dsp/Tuner.h"
 #include <cmath>
 #include <complex>
 #include <cstdio>
@@ -243,10 +244,114 @@ int main (int argc, char** argv)
         run (dl, dr, ch);
         std::printf ("path A (ring mod) hard left, path B (dry) hard right: left changed by %.3f, right differs from dry by %g\n", ch, dr);
         check (ch > 0.05f && dr < 1e-6f, "paths A and B reach their own sides");
+        // split by frequency: empty paths at unity add back to a flat response; path A alone carries only the lows
+        type[0] = 0;
+        auto level = [&] (double f) -> double
+        {
+            for (int i = 0; i < 10; ++i) eng.service();
+            double ph = 0, ein = 0, eout = 0;
+            for (int blk = 0; blk < 300; ++blk)
+            {
+                float L[bs], R[bs], in[bs];
+                for (int i = 0; i < bs; ++i) { ph += f / sr; in[i] = L[i] = R[i] = 0.4f * (float) std::sin (2 * M_PI * ph); }
+                eng.process (L, R, bs, ctx);
+                if (blk > 150) for (int i = 0; i < bs; ++i) { ein += in[i] * in[i]; eout += L[i] * L[i]; }
+            }
+            return 10.0 * std::log10 (eout / ein);
+        };
+        eng.setRouting (0, 4, 0b1100u, 1.0f, 1.0f, 0.0f, 0.0f, 200.0f);
+        double worstFlat = 0;
+        for (double f : { 31.0, 60.0, 150.0, 200.0, 260.0, 1000.0, 8000.0 }) worstFlat = std::max (worstFlat, std::fabs (level (f)));
+        eng.setRouting (0, 4, 0b1100u, 1.0f, 0.0f, 0.0f, 0.0f, 200.0f);
+        const double lowsA = level (41.0), highsA = level (2000.0);
+        std::printf ("crossover at 200 Hz: empty paths sum within %.3f dB; path A alone: 41 Hz %+.1f dB, 2 kHz %+.1f dB\n", worstFlat, lowsA, highsA);
+        check (worstFlat < 0.1, "crossover paths add back to a flat response");
+        check (std::fabs (lowsA) < 0.5 && highsA < -40.0, "crossover path A carries the lows only");
         // back to serial: the ring mod is in the chain again on both sides
+        type[0] = (float) FxRingMod;
         eng.setRouting (-1, -1, 0u, 0.7071f, 0.7071f, 0.0f, 0.0f);
         run (dl, dr, ch);
         check (dl > 0.05f && dr > 0.05f, "serial again after parallel");
+    }
+
+    // ------------------------------------------------------------------ tuner: bass low B to guitar high E, every sample rate
+    {
+        std::printf ("\ntuner (bass-like tone: weak fundamental, strong 2nd harmonic)\n");
+        const double notes[] = { 30.868, 41.203, 55.0, 98.0, 329.63, 1318.5 };
+        for (double rate : { 44100.0, 48000.0, 88200.0, 96000.0, 192000.0 })
+            for (double f : notes)
+            {
+                const int n = YinTuner::samplesNeeded (rate);
+                std::vector<float> x ((size_t) n);
+                const double amps[] = { 0.5, 1.0, 0.6, 0.4, 0.25, 0.15, 0.1, 0.05 };
+                for (int i = 0; i < n; ++i)
+                {
+                    double y = 0;
+                    for (int h = 1; h <= 8; ++h) if (f * h < rate * 0.45) y += amps[h - 1] * std::sin (2 * M_PI * f * h * i / rate + h);
+                    x[(size_t) i] = (float) (0.15 * y);
+                }
+                YinTuner t;
+                const auto r = t.detect (x.data(), n, rate);
+                const double cents = r.hz > 0 ? 1200.0 * std::log2 (r.hz / f) : 9999.0;
+                if (std::fabs (cents) > 0.5) std::printf ("  %6.0f Hz: %8.3f Hz read as %8.3f Hz (%+.2f cents)\n", rate, f, r.hz, cents);
+                check (std::fabs (cents) < 1.0, "tuner reads " + std::to_string (f) + " Hz at " + std::to_string ((int) rate) + " Hz");
+            }
+        std::printf ("  (only readings more than 0.5 cents out are listed)\n");
+    }
+
+    // ------------------------------------------------------------------ Boost / Drive "Bass Drive": the lows stay clean and full
+    {
+        auto lowLevel = [&] (int mode, double f, float drive)
+        {
+            auto fx = createEffect (FxBoost); fx->prepare (sr, bs);
+            auto v = defaults (FxBoost); v[6] = (float) mode; v[0] = drive;
+            double ph = 0, re = 0, im = 0; int cnt = 0;
+            for (int pos = 0; pos < (int) sr; pos += bs)
+            {
+                float L[bs], R[bs];
+                for (int i = 0; i < bs; ++i) { ph += f / sr; L[i] = R[i] = 0.1f * (float) std::sin (2 * M_PI * ph); }
+                fx->process (L, R, bs, v.data(), ctx);
+                if (pos >= (int) (sr * 0.5)) for (int i = 0; i < bs; ++i) { const double a = 2 * M_PI * f * (pos + i) / sr; re += L[i] * std::cos (a); im += L[i] * std::sin (a); ++cnt; }
+            }
+            return 20.0 * std::log10 (2.0 * std::sqrt (re * re + im * im) / cnt / 0.1);
+        };
+        for (float d : { 0.0f, 40.0f, 100.0f })
+        {
+            const double e = lowLevel (9, 41.2, d), b = lowLevel (9, 30.9, d);
+            std::printf ("\nBass Drive at Drive %.0f: low E %+.1f dB, low B %+.1f dB (re input)\n", d, e, b);
+            check (std::fabs (e) < 1.5 && std::fabs (b) < 1.5, "Bass Drive keeps low E and low B at their level");
+        }
+    }
+
+    // ------------------------------------------------------------------ Guitar Synth follows a bass down to low B, and back up
+    {
+        auto fx = createEffect (FxSynth); fx->prepare (sr, bs);
+        auto v = defaults (FxSynth); v[0] = 3; v[1] = 2; v[4] = 0; v[5] = 1;     // Sub Sine at pitch, no glide, fast attack
+        std::printf ("\nGuitar Synth tracking (bass-like notes):\n");
+        double ph = 0;
+        for (double f : { 30.868, 41.203, 55.0, 196.0, 30.868, 329.63, 41.203, 82.41, 659.26, 110.0 })
+        {
+            std::vector<float> out;
+            for (int pos = 0; pos < (int) (sr * 1.2); pos += bs)
+            {
+                float L[bs], R[bs];
+                for (int i = 0; i < bs; ++i)
+                {
+                    const float pluck = std::min (1.0f, (pos + i) / 48.0f) * std::exp (-(pos + i) / (float) (0.8 * sr));   // each note is a new pick
+                    ph += f / sr;
+                    const double y = 0.5 * std::sin (2 * M_PI * ph) + 1.0 * std::sin (4 * M_PI * ph + 1) + 0.5 * std::sin (6 * M_PI * ph + 2) + 0.25 * std::sin (8 * M_PI * ph + 3);
+                    L[i] = R[i] = (float) (0.15 * y) * pluck;
+                }
+                fx->process (L, R, bs, v.data(), ctx);
+                if (pos > (int) (sr * 0.4) && pos < (int) (sr * 0.9)) out.insert (out.end(), L, L + bs);
+            }
+            int first = -1, last = -1, crossings = 0;
+            for (size_t i = 1; i < out.size(); ++i) if (out[i - 1] < 0 && out[i] >= 0) { if (first < 0) first = (int) i; last = (int) i; ++crossings; }
+            const double got = crossings > 1 ? sr * (crossings - 1) / (last - first) : 0.0;
+            const double cents = got > 0 ? 1200.0 * std::log2 (got / f) : 9999.0;
+            std::printf ("  %7.2f Hz -> %7.2f Hz (%+.1f cents)\n", f, got, cents);
+            check (std::fabs (cents) < 15.0, "Guitar Synth tracks " + std::to_string (f) + " Hz");
+        }
     }
 
     std::printf ("\n%s (%d failures)\n", failures ? "FAILED" : "ALL SOUND TESTS OK", failures);

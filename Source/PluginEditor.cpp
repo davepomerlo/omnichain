@@ -710,7 +710,7 @@ void SlotCard::filesDropped (const StringArray& files, int, int)
     {
         if (File (f).hasFileExtension ("ocslot")) { proc.loadSlotPatch (index, File (f)); break; }
         if (File (f).hasFileExtension ("zip")) { importFiles ({ File (f) }); break; }
-        if (OmniChainProcessor::isIrFile (File (f)) || OmniChainProcessor::isNamFile (File (f))) { proc.loadSlotFile (index, File (f)); break; }
+        if (OmniChainProcessor::isIrFile (File (f)) || OmniChainProcessor::isNamFile (File (f))) { proc.loadSlotFileFromUser (index, File (f)); break; }
     }
 }
 
@@ -806,7 +806,7 @@ void SlotCard::showLoadMenu()
         else if (r == 30) safe->pickFromTone3000();
         else if (r == 31) { safe->proc.getTone3000().cancel(); safe->t3kStatus = {}; }
         else if (r == 7) { OmniChainProcessor::markDownloadsSeen (safe->editor.getNewDownloads()); safe->editor.rescanDownloads(); }
-        else if (isPositiveAndBelow (r - 100, safe->libraryFiles.size())) safe->proc.loadSlotFile (safe->index, safe->libraryFiles[r - 100]);
+        else if (isPositiveAndBelow (r - 100, safe->libraryFiles.size())) safe->proc.loadSlotFileFromUser (safe->index, safe->libraryFiles[r - 100]);
     });
 }
 
@@ -822,7 +822,7 @@ void SlotCard::importFiles (const Array<File>& files)
                                           "No .nam captures or .wav impulse responses were found in what you picked.", "OK", this);
         return;
     }
-    proc.loadSlotFile (index, added.getFirst());
+    proc.loadSlotFileFromUser (index, added.getFirst());
     AlertWindow::showMessageBoxAsync (MessageBoxIconType::InfoIcon, tr ("Imported " + String (added.size()) + (added.size() == 1 ? " file" : " files")),
                                       "Loaded \"" + added.getFirst().getFileName() + "\". The rest are in Load > "
                                       + (OmniChainProcessor::isNamFile (added.getFirst()) ? "Your captures." : "Your IRs.")
@@ -863,7 +863,7 @@ void SlotCard::importInbox()
     const bool nam = proc.getSlotType (index) == oc::FxNam;
     File pick = added.getFirst();
     for (auto& f : added) if (nam ? OmniChainProcessor::isNamFile (f) : OmniChainProcessor::isIrFile (f)) { pick = f; break; }
-    proc.loadSlotFile (index, pick);
+    proc.loadSlotFileFromUser (index, pick);
     int nNam = 0; for (auto& f : added) if (OmniChainProcessor::isNamFile (f)) ++nNam;
     String msg;
     if (nNam > 0) msg << nNam << " capture" << (nNam == 1 ? "" : "s") << " in Load > Your captures. ";
@@ -887,7 +887,7 @@ void SlotCard::pickFromTone3000()
             File pick;
             for (auto& f : r.files)
                 if (type == oc::FxNam ? OmniChainProcessor::isNamFile (f) : OmniChainProcessor::isIrFile (f)) { pick = f; break; }
-            if (pick != File() && p->getSlotType (slot) == type) p->loadSlotFile (slot, pick);
+            if (pick != File() && p->getSlotType (slot) == type) p->loadSlotFileFromUser (slot, pick);
             if (safe == nullptr || r.canceled) return;
             String msg;
             if (r.ok)
@@ -935,7 +935,7 @@ void SlotCard::openFileChooser (bool second)
     {
         if (safe == nullptr) return;
         const auto f = fc.getResult();
-        if (f.existsAsFile()) { if (second) safe->proc.loadSlotFileB (safe->index, f); else safe->proc.loadSlotFile (safe->index, f); }
+        if (f.existsAsFile()) { if (second) safe->proc.loadSlotFileB (safe->index, f); else safe->proc.loadSlotFileFromUser (safe->index, f); }
     });
 }
 
@@ -1394,9 +1394,37 @@ RoutingPanel::RoutingPanel (OmniChainProcessor& p) : proc (p)
     splitBox.onChange = [this] { r.split = splitBox.getSelectedId() - 1; r.merge = jmax (r.merge, r.split + 1); store(); };
     mergeBox.onChange = [this] { r.merge = mergeBox.getSelectedId(); r.split = jmin (r.split, r.merge - 1); store(); };
     splitLbl.setText ("Split", dontSendNotification); mergeLbl.setText ("Merge", dontSendNotification);
+    byLbl.setText ("Paths get", dontSendNotification);
+    splitByBox.addItem ("Everything (full range)", 1);
+    splitByBox.addItem ("A: lows, B: highs (crossover)", 2);
+    splitByBox.setTooltip ("Crossover: path A gets only the lows and path B only the highs, e.g. a clean bass low end with a drive on the highs");
+    splitByBox.onChange = [this]
+    {
+        const bool byFreq = splitByBox.getSelectedId() == 2;
+        if (byFreq == (r.xoverHz > 0.0f)) return;
+        if (byFreq)
+        {
+            r.xoverHz = lastXover;
+            if (r.levelA == -3.0f && r.levelB == -3.0f) r.levelA = r.levelB = 0.0f;   // the two halves add up to the whole at unity
+        }
+        else
+        {
+            lastXover = r.xoverHz; r.xoverHz = 0.0f;
+            if (r.levelA == 0.0f && r.levelB == 0.0f) r.levelA = r.levelB = -3.0f;
+        }
+        store();
+    };
+    xoverSl.setSliderStyle (Slider::LinearHorizontal);
+    xoverSl.setRange (OmniChainProcessor::kXoverMinHz, OmniChainProcessor::kXoverMaxHz, 1.0);
+    xoverSl.setSkewFactorFromMidPoint (250.0);
+    xoverSl.setTextValueSuffix (" Hz");
+    xoverSl.setTextBoxStyle (Slider::TextBoxLeft, false, 64, 20); xoverSl.setDoubleClickReturnValue (true, 200.0);
+    xoverSl.setTooltip ("Crossover frequency: below it goes to path A, above it to path B (150-250 Hz suits most basses)");
+    xoverSl.onValueChange = [this] { if (r.xoverHz > 0.0f) { r.xoverHz = (float) xoverSl.getValue(); lastXover = r.xoverHz; store(); } };
+    addAndMakeVisible (splitByBox); addAndMakeVisible (xoverSl);
     aLbl.setText ("Path A", dontSendNotification); bLbl.setText ("Path B", dontSendNotification);
     aLbl.setColour (Label::textColourId, Colour (0xff4f9dff)); bLbl.setColour (Label::textColourId, Colour (0xffffa94d));
-    for (auto* l : { &splitLbl, &mergeLbl, &aLbl, &bLbl }) { l->setFont (Font (13.0f, Font::bold)); addAndMakeVisible (*l); }
+    for (auto* l : { &splitLbl, &mergeLbl, &aLbl, &bLbl, &byLbl }) { l->setFont (Font (13.0f, Font::bold)); addAndMakeVisible (*l); }
     for (auto* c : { &splitBox, &mergeBox }) addAndMakeVisible (*c);
     for (int s = 0; s < oc::kNumSlots; ++s)
     {
@@ -1430,7 +1458,11 @@ void RoutingPanel::load()
     mergeBox.setSelectedId (r.merge, dontSendNotification);
     levelA.setValue (r.levelA, dontSendNotification); levelB.setValue (r.levelB, dontSendNotification);
     panA.setValue (r.panA * 100.0, dontSendNotification); panB.setValue (r.panB * 100.0, dontSendNotification);
-    for (auto* c : std::initializer_list<Component*> { &splitBox, &mergeBox, &levelA, &levelB, &panA, &panB, &splitLbl, &mergeLbl, &aLbl, &bLbl }) c->setEnabled (r.parallel);
+    splitByBox.setSelectedId (r.xoverHz > 0.0f ? 2 : 1, dontSendNotification);
+    if (r.xoverHz > 0.0f) lastXover = r.xoverHz;
+    xoverSl.setValue (lastXover, dontSendNotification);
+    for (auto* c : std::initializer_list<Component*> { &splitBox, &mergeBox, &levelA, &levelB, &panA, &panB, &splitLbl, &mergeLbl, &aLbl, &bLbl, &byLbl, &splitByBox }) c->setEnabled (r.parallel);
+    xoverSl.setEnabled (r.parallel && r.xoverHz > 0.0f);
     for (int s = 0; s < oc::kNumSlots; ++s)
     {
         const bool in = r.parallel && s >= r.split && s < r.merge;
@@ -1464,8 +1496,9 @@ void RoutingPanel::paint (Graphics& g)
     auto aB = Rectangle<float> (d.getX() + w * 0.3f, d.getY(), w * 0.4f, 24), bB = Rectangle<float> (d.getX() + w * 0.3f, d.getBottom() - 24, w * 0.4f, 24);
     box (preB, dim, pre.isEmpty() ? "in" : pre.joinIntoString (" > "));
     box (postB, dim, post.isEmpty() ? "out" : post.joinIntoString (" > "));
-    box (aB, Colour (0xff4f9dff), "A:  " + names (0));
-    box (bB, Colour (0xffffa94d), "B:  " + names (1));
+    const String xo = r.xoverHz > 0.0f ? String (roundToInt (r.xoverHz)) + " Hz" : String();
+    box (aB, Colour (0xff4f9dff), (xo.isEmpty() ? String ("A:  ") : "A (< " + xo + "):  ") + names (0));
+    box (bB, Colour (0xffffa94d), (xo.isEmpty() ? String ("B:  ") : "B (> " + xo + "):  ") + names (1));
     g.setColour (dim);
     for (auto& t : { aB, bB })
     {
@@ -1487,6 +1520,9 @@ void RoutingPanel::resized()
     auto sm = a.removeFromTop (26);
     splitLbl.setBounds (sm.removeFromLeft (50)); splitBox.setBounds (sm.removeFromLeft (150)); sm.removeFromLeft (20);
     mergeLbl.setBounds (sm.removeFromLeft (56)); mergeBox.setBounds (sm.removeFromLeft (150));
+    a.removeFromTop (6);
+    auto by = a.removeFromTop (26);
+    byLbl.setBounds (by.removeFromLeft (76)); splitByBox.setBounds (by.removeFromLeft (230)); by.removeFromLeft (10); xoverSl.setBounds (by);
     a.removeFromTop (8);
     auto lanes1 = a.removeFromTop (26), lanes2 = a.removeFromTop (26);
     const int lw = lanes1.getWidth() / 4;
@@ -1986,8 +2022,10 @@ TunerOverlay::TunerOverlay (OmniChainProcessor& p) : proc (p)
 
 void TunerOverlay::timerCallback()
 {
+    const double rate = proc.getSampleRate();
+    scratch.resize ((size_t) oc::YinTuner::samplesNeeded (rate));   // more samples at 88.2-192 kHz, so low B still fits
     proc.copyTunerInput (scratch.data(), (int) scratch.size());
-    const auto r = yin.detect (scratch.data(), (int) scratch.size(), proc.getSampleRate());
+    const auto r = yin.detect (scratch.data(), (int) scratch.size(), rate);
     if (r.hz > 0.0f && r.clarity > 0.6f) { shown = r; holdFrames = 12; }
     else if (holdFrames > 0) --holdFrames;
     else shown = {};
@@ -2272,7 +2310,7 @@ OmniChainPanel::OmniChainPanel (OmniChainProcessor& p) : proc (p)
     {
         if (routeBox != nullptr) { routeBox->dismiss(); return; }
         auto c = std::make_unique<RoutingPanel> (proc);
-        c->setSize (560, 330);
+        c->setSize (560, 364);
         routeBox = &CallOutBox::launchAsynchronously (std::move (c), routeBtn.getScreenBounds(), nullptr);
     };
     undoBtn.setTooltip ("Undo the last change (Ctrl+Z / Cmd+Z)");

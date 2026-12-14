@@ -1,6 +1,6 @@
 # OmniChain: modular multi-FX (VST3)
 
-An 8-slot effects chain where any slot can hold any of 65 built-in effects, plus a **Cab IR loader**
+An 8-slot effects chain where any slot can hold any of 66 built-in effects, plus a **Cab IR loader**
 and a **Neural Amp Modeler (NAM) loader** for free captures of real amps, pedals and cabinets. You can reorder the chain by dragging,
 and the plugin reports **0 samples of latency**. A full 8-slot chain uses about 1–2 % of one CPU core.
 
@@ -82,6 +82,30 @@ cp -r OmniChain.vst3 ~/.vst3/ && cp -r OmniChain.lv2 ~/.lv2/ && cp OmniChain.cla
 
 The standalone app (`OmniChain.exe` / `OmniChain.app` / `OmniChain`) lets you plug your guitar interface in and play with no DAW needed.
 Set the audio device under *Options → Audio/MIDI settings*.
+
+## New in 2.9: ready for bass
+
+OmniChain now covers electric bass properly, down to the low B of a 5- or 6-string (30.9 Hz).
+See [Playing bass](https://davepomerlo.github.io/omnichain/manual.html#bass) in the manual.
+
+* **Bass Preamp** (Drive & Amp), a bass drive and DI in one effect. Everything below **Low Keep** (30-500 Hz) stays
+  clean, and **Blend** mixes in a level-matched two-stage drive above it, so the low end never gets muddy or thin.
+  Then a four-band bass EQ (**Bass** 80 Hz, **Low Mid** 300 Hz, **High Mid** 1.5 kHz, **Treble** 4 kHz, ±15 dB) and a
+  **Cab**: 8x10, 1x15, 4x10 + Horn, or Off when an amp, NAM capture or Cab IR follows.
+* **Crossover in parallel routing.** **Route > Parallel A / B > Paths get: A: lows, B: highs (crossover)** sends only
+  the lows (below a frequency you set, 40 Hz to 2 kHz) to path A and only the highs to path B. The split is
+  phase-aligned, so with both paths empty it adds back up to your unchanged sound. Clean lows in A, fuzz in B.
+* **Bass cabinets in Amp + Cab:** *8x10 Bass*, *1x15 Bass* and *4x10 Bass + Horn*. The guitar cabinets cut a low E
+  by 7-14 dB; these keep it. Projects and presets made with older versions keep the cabinet they had.
+* **Boost / Drive "Bass Drive" fixed.** Its clean low end was partly cancelling against the driven part (a low E came
+  out 13-22 dB too quiet). It now stays at full level at every Drive setting, and in this mode **Tight** sets where
+  the clean lows end (64 Hz to 510 Hz; noon is 180 Hz as before). Sounds that use Bass Drive get their low end back.
+* **Tuner** (in the app): reads down to 26 Hz, so a low B tunes, and low E now also reads at 88.2 to 192 kHz.
+* **Guitar Synth** tracks a bass down to low B, and catches a low note straight after a high one.
+* **Cab IR Loader:** loading a bass cabinet IR moves **Low Cut** from 70 Hz to 35 Hz (only if you hadn't changed it),
+  so the low notes keep their weight; a guitar IR afterwards puts it back.
+* 6 new factory presets: *Bass: Clean DI, Modern Grind, Vintage 1x15, Crossover Fuzz, Slap Punch, Octave Dub*. The bass
+  presets that used a guitar cabinet (*Fat Bass Amp*, *Boost: Bass Grit* and the two Cisneros-style ones) now use a bass one.
 
 ## New in 2.8: NAM A2 captures, heavier drives and boosts, kill dry
 
@@ -420,7 +444,7 @@ expression pedal. Any other knob can be linked the same way, for example Freeze 
 | Category | Effects |
 |---|---|
 | Dynamics | Noise Gate, Compressor (VCA → opto character), Transient Shaper, Limiter / Clipper, **Slow Swell** (auto volume swells) |
-| Drive & Amp | Overdrive (screamer + clean blend), Distortion / Fuzz (Rat, Muff, Fuzz Face, Octave Fuzz + dying-battery bias), **Heavy Distortion** (6 high-gain modes, sweepable mids, gate), **Boost / Drive** (10 boost and overdrive modes), **Amp + Cab** (3 tube stages, tone stack, sag, 4 cabs), Tape Machine |
+| Drive & Amp | Overdrive (screamer + clean blend), Distortion / Fuzz (Rat, Muff, Fuzz Face, Octave Fuzz + dying-battery bias), **Heavy Distortion** (6 high-gain modes, sweepable mids, gate), **Boost / Drive** (10 boost and overdrive modes), **Amp + Cab** (3 tube stages, tone stack, sag, 4 guitar + 3 bass cabs), Tape Machine, **Bass Preamp** (clean lows, blended drive, 4-band bass EQ, bass cab) |
 | Filter & EQ | 5-band EQ, Envelope Filter (auto-wah), Ladder Filter + LFO, **Talk Box** (A-E-I-O-U formant morph) |
 | Modulation | Chorus (1–4 voices), Flanger (tempo sync), Phaser (2–12 stages), Tremolo / Pan (harmonic mode), Uni-Vibe, Rotary Speaker, Ring Mod |
 | Pitch | Octaver (-1 / -2 / +1), Pitch Shifter / Harmonizer (2 voices + feedback spiral) |
@@ -435,6 +459,7 @@ expression pedal. Any other knob can be linked the same way, for example Freeze 
 | New in 2.2 | **Delay** rebuilt with 15 types (Flashback 2 X4 / DD-8 inspired), Tap, Twist and trails |
 | New in 2.3 | Typed knob values, typed delay time / tempo, offline-first TONE3000 downloads inbox |
 | New in 2.4 | MIDI learn for footswitches and expression pedals in the standalone app and in Logic / MainStage (OmniChain MIDI) |
+| New in 2.9 | **Bass Preamp**, crossover split in parallel routing, bass cabinets in Amp + Cab, tuner and Guitar Synth down to low B |
 | Loaders | **NAM Capture** (Neural Amp Modeler `.nam`), **Cab IR Loader** (`.wav/.aif/.flac`, zero-latency partitioned convolution) |
 
 ### About "zero latency"

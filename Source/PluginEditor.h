@@ -234,8 +234,10 @@ private:
     OmniChainProcessor& proc;
     OmniChainProcessor::Routing r;
     juce::TextButton serialBtn { "One chain" }, parallelBtn { "Parallel A / B" };
-    juce::ComboBox splitBox, mergeBox;
-    juce::Label splitLbl, mergeLbl, aLbl, bLbl;
+    juce::ComboBox splitBox, mergeBox, splitByBox;
+    juce::Label splitLbl, mergeLbl, aLbl, bLbl, byLbl;
+    juce::Slider xoverSl;
+    float lastXover = 200.0f;
     juce::TextButton laneBtn[oc::kNumSlots];
     juce::Slider levelA, levelB, panA, panB;
     juce::Rectangle<int> diagram;
