@@ -1841,6 +1841,77 @@ int main (int argc, char** argv)
         CHECK (fin, "metering audio stays finite");
     }
 
+    // 33. v2.10: any window shape (the layout stretches), themes, the stage view
+    {
+        OmniChainProcessor q; q.setPlayConfigDetails (2, 2, sr, bs); q.prepareToPlay (sr, bs);
+        for (int i = 0; i < q.getNumPrograms(); ++i) if (q.getProgramName (i) == "Singing Lead") q.setCurrentProgram (i);
+        q.engine.service(); bool fin = true; runAudio (q, 8, bs, 2, sr, fin); q.engine.service();
+        auto panelOf = [] (AudioProcessorEditor& ed) -> OmniChainPanel*
+        {
+            for (int i = 0; i < ed.getNumChildComponents(); ++i) if (auto* p = dynamic_cast<OmniChainPanel*> (ed.getChildComponent (i))) return p;
+            return nullptr;
+        };
+        auto shot = [&] (AudioProcessorEditor& ed, const char* name)
+        {
+            for (int i = 0; i < 4; ++i) { runAudio (q, 4, bs, 2, sr, fin); MessageManager::getInstance()->runDispatchLoopUntil (40); }
+            auto img = ed.createComponentSnapshot (ed.getLocalBounds(), true, 1.0f);
+            File f (outDir + "/" + name); f.deleteFile(); FileOutputStream os (f); PNGImageFormat().writeImageToStream (img, os);
+            std::printf ("wrote %s (%d x %d)\n", f.getFullPathName().toRawUTF8(), img.getWidth(), img.getHeight());
+        };
+        q.setUiScale (1.0f); q.setUiLogicalSize ({ 1220, 790 }, { 1220, 790 });
+        {
+            std::unique_ptr<AudioProcessorEditor> ed (q.createEditor());
+            ed->setVisible (true);
+            auto* pn = panelOf (*ed);
+            CHECK (pn != nullptr, "panel");
+            const int bw = ed->getWidth(), bh = ed->getHeight();
+            ed->setSize (1600, bh);                      // wider at the same scale: the layout gets the room
+            CHECK (pn != nullptr && pn->getWidth() == 1600 && pn->getHeight() == bh && std::abs (q.getUiScale() - 1.0f) < 0.01f, "a wider window stretches the layout, same scale");
+            shot (*ed, "omnichain_v210_wide.png");
+            ed->setSize (bw * 3 / 2, bh * 3 / 2);        // the same shape larger: everything scales
+            CHECK (pn != nullptr && pn->getWidth() == bw && std::abs (q.getUiScale() - 1.5f) < 0.01f, "the same shape larger scales everything");
+            ed->setSize (2400, bh * 3 / 2);
+            CHECK (pn != nullptr && pn->getWidth() == 1600 && q.getUiLogicalSize ({ bw, bh }).x == 1600, "the shape is remembered");
+        }
+        {
+            std::unique_ptr<AudioProcessorEditor> ed (q.createEditor());
+            CHECK (ed->getWidth() == 2400 && ed->getHeight() == (int) std::lround (q.getUiLogicalSize ({ 1220, 790 }).y * 1.5), "a new window opens at the last shape and size");
+        }
+        q.setUiLogicalSize ({ 1220, 790 }, { 1220, 790 }); q.setUiScale (1.0f);   // back to the design size
+        // themes: the colours change and the window is drawn in them
+        ocui::setTheme (2);
+        CHECK (ocui::currentTheme() == 2 && ocui::bg0 != Colour (0xff111318) && ocui::themeNames().size() == 4, "themes change the colours");
+        {
+            std::unique_ptr<AudioProcessorEditor> ed (q.createEditor());
+            ed->setVisible (true);
+            shot (*ed, "omnichain_v210_theme_tweed.png");
+        }
+        ocui::setTheme (0);
+        CHECK (ocui::bg0 == Colour (0xff111318), "back to Graphite");
+        // the stage view
+        for (int lang = 0; lang < 2; ++lang)
+        {
+            if (lang == 1) oc_i18n::set (oc_i18n::Japanese);
+            std::unique_ptr<AudioProcessorEditor> ed (q.createEditor());
+            ed->setVisible (true);
+            auto* pn = panelOf (*ed);
+            if (pn == nullptr) break;
+            pn->showStage (true);
+            auto& st = pn->getStageView();
+            CHECK (st.isVisible() && st.getWidth() == pn->getWidth() && st.getHeight() == pn->getHeight(), "the stage view fills the window");
+            st.keyPressed (KeyPress ('2', 0, '2'));
+            for (int i = 0; i < 3; ++i) { runAudio (q, 4, bs, 2, sr, fin); MessageManager::getInstance()->runDispatchLoopUntil (40); }
+            CHECK (q.activeSnap == 1, "keys 1-8 pick snapshots");
+            shot (*ed, lang ? "omnichain_v210_stage_ja.png" : "omnichain_v210_stage.png");
+            st.keyPressed (KeyPress (KeyPress::escapeKey));
+            CHECK (! st.isVisible(), "Esc leaves the stage view");
+            ed.reset();
+            if (lang == 1) oc_i18n::set (oc_i18n::English);
+        }
+        q.selectSnapshot (0);
+        CHECK (fin, "audio stays finite");
+    }
+
     std::printf ("\n%s (%d failures)\n", failures ? "FAILED" : "ALL HOST TESTS OK", failures);
     return failures ? 1 : 0;
 }

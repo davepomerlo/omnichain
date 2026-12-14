@@ -1657,6 +1657,22 @@ void OmniChainProcessor::setUiScale (float s)
     globalSettings().setValue ("uiScale", s);
 }
 
+// stored as the room beyond the design size, so the app (taller, with its toolbar) and the plugin share a shape
+Point<int> OmniChainProcessor::getUiLogicalSize (Point<int> design)
+{
+    const int dx = globalSettings().getIntValue ("uiExtraW", 0), dy = globalSettings().getIntValue ("uiExtraH", 0);
+    const int x = (int) apvts.state.getProperty ("uiExtraW", dx), y = (int) apvts.state.getProperty ("uiExtraH", dy);
+    return { design.x + jlimit (0, design.x * 2, x), design.y + jlimit (0, design.y * 2, y) };
+}
+
+void OmniChainProcessor::setUiLogicalSize (Point<int> design, Point<int> size)
+{
+    const int x = jmax (0, size.x - design.x), y = jmax (0, size.y - design.y);
+    if (apvts.state.hasProperty ("uiExtraW") && (int) apvts.state.getProperty ("uiExtraW") == x && (int) apvts.state.getProperty ("uiExtraH") == y) return;
+    apvts.state.setProperty ("uiExtraW", x, nullptr); apvts.state.setProperty ("uiExtraH", y, nullptr);
+    globalSettings().setValue ("uiExtraW", x); globalSettings().setValue ("uiExtraH", y);
+}
+
 // ------------------------------------------------------------------ NAM size / imports
 String OmniChainProcessor::getGlobalSetting (const String& key) { return globalSettings().getValue (key); }
 void OmniChainProcessor::setGlobalSetting (const String& key, const String& value) { globalSettings().setValue (key, value); }

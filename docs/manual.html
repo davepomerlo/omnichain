@@ -88,6 +88,7 @@
     <li><a href="#snapshots">Snapshots</a></li>
     <li><a href="#routing">Parallel routing</a></li>
     <li><a href="#modulation">Modulation</a></li>
+    <li><a href="#stage">Stage view</a></li>
     <li><a href="#live">Live view</a></li>
     <li><a href="#app">The app</a></li>
     <li><a href="#practice">Practice: drums and slow-down</a></li>
@@ -128,9 +129,10 @@
     <tr><td>Centre</td><td>Preset list with <span class="ui">&lt;</span> <span class="ui">&gt;</span>, <span class="ui">Save</span>, <span class="ui">More</span> (rename, import, export, settings), window size. Under it, the eight snapshot buttons.</td></tr>
     <tr><td>Right</td><td><span class="ui">Input</span>, <span class="ui">Mix</span> and <span class="ui">Output</span> for the whole chain, and the level meters.</td></tr>
     <tr><td>Slots</td><td>The chain, in order: 1 to 4 on the top row, 5 to 8 below.</td></tr>
-    <tr><td>Bottom left</td><td><span class="ui">Modulation</span> and <span class="ui">Live view</span>.</td></tr>
+    <tr><td>Bottom left</td><td><span class="ui">Modulation</span>, <span class="ui">Live view</span>, <span class="ui">Looper</span>, <span class="ui">Meters</span>, <span class="ui">Stage</span>, and in the app <span class="ui">Practice</span>.</td></tr>
   </table>
-  <p>Drag the bottom-right corner to resize the window, or pick a size in the header. OmniChain remembers it.</p>
+  <p>Drag the bottom-right corner to resize the window to any shape: a wider window gives the slots more room, a larger one makes everything bigger. The size menu in the header sets the scale (75&ndash;200 %) and has ready-made shapes: <span class="ui">Wide (16:9)</span>, <span class="ui">Full width (21:9)</span> and <span class="ui">Standard shape</span>. OmniChain remembers it.</p>
+  <p><span class="ui">More &gt; Theme</span> changes the colours: <em>Graphite</em> (the default), <em>Midnight</em>, <em>Tweed</em>, or <em>High contrast</em> (pure black and white, easy to read on a bright stage).</p>
 </section>
 
 <section id="chain">
@@ -405,6 +407,11 @@
   <h3>Targets and depth</h3>
   <p>Click a target button to choose a slot and knob. <span class="ui">Depth</span> sets how far it moves, as a share of the knob's whole range. Negative depth moves it the other way (an envelope that closes a filter as you play harder, for example). Switches like a type selector can't be modulated.</p>
   <p>Synced modulators lock to your DAW's song position while it plays, so patterns line up with the bar. Modulation is saved with presets and projects, follows a slot when you move it, and is part of undo.</p>
+</section>
+
+<section id="stage">
+  <h2>Stage view</h2>
+  <p><span class="ui">Stage</span> (bottom left) fills the window with what you need on stage, big enough to read from a few metres: the preset name, the snapshot, large <span class="ui">&lt;</span> <span class="ui">&gt;</span> preset buttons, eight snapshot tiles, a tile per effect to switch it on and off, the tempo with <span class="ui">Tap</span>, and in the app the <span class="ui">Tuner</span> (the note fills the screen). On a laptop keyboard: left / right arrows for presets, 1 to 8 for snapshots, Esc to leave.</p>
 </section>
 
 <section id="live">
