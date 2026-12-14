@@ -4,6 +4,7 @@
 // saved for this computer, not inside projects or presets.
 #pragma once
 #include <JuceHeader.h>
+#include <map>
 
 struct MidiBinding
 {
@@ -30,7 +31,17 @@ public:
     // ---- message thread ----
     int pop (MidiEvent* out, int max);
     juce::Array<MidiBinding> bindings;
-    bool programChangeSelectsPresets = true;
+    bool programChangeSelectsPresets = true;     // false = Program Change ignored (unless mapped)
+    // v2.10 deeper MIDI. What an unmapped Program Change does:
+    enum PcMode { PcPresetOrder = 0, PcMyList, PcSnapshots };
+    int pcMode = PcPresetOrder;
+    std::map<int, juce::String> pcList;          // bank * 128 + program -> preset name (PcMyList)
+    int bank[17] = {};                           // last Bank Select (CC 0) per channel; 0 = any channel's
+    bool followClock = true;                     // the app's tempo follows incoming MIDI clock
+    // the foot controller layout drawn in the editor: switches then expression pedals, each with its target
+    int layoutSwitches = 6, layoutPedals = 1;
+    juce::StringArray layoutTargets;
+    juce::String lastHitTarget; double lastHitMs = 0.0;
     juce::String learnTarget;                    // armed MIDI learn, empty when off
     juce::String lastReceived;                   // "CC 64 = 127 (ch 1)", for the MIDI menu
 

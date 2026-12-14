@@ -73,6 +73,7 @@ set(OMNICHAIN_SOURCES
     Source/MeterView.cpp
     Source/StageView.cpp
     Source/PackDialog.cpp
+    Source/MidiLayoutView.cpp
     Source/PresetPack.cpp
     Source/Presets.cpp
     Source/dsp/EffectInfo.cpp
@@ -180,7 +181,7 @@ if(OMNICHAIN_TESTS)
     juce_add_console_app(OmniChainHostTest PRODUCT_NAME "OmniChainHostTest")
     juce_generate_juce_header(OmniChainHostTest)
     target_sources(OmniChainHostTest PRIVATE tests/HostTest.cpp
-        Source/PluginProcessor.cpp Source/PluginEditor.cpp Source/LooperView.cpp Source/PracticeView.cpp Source/MeterView.cpp Source/StageView.cpp Source/PackDialog.cpp Source/PresetPack.cpp Source/Presets.cpp Source/MidiMap.cpp Source/I18n.cpp Source/Tone3000.cpp
+        Source/PluginProcessor.cpp Source/PluginEditor.cpp Source/LooperView.cpp Source/PracticeView.cpp Source/MeterView.cpp Source/StageView.cpp Source/PackDialog.cpp Source/MidiLayoutView.cpp Source/PresetPack.cpp Source/Presets.cpp Source/MidiMap.cpp Source/I18n.cpp Source/Tone3000.cpp
         Source/dsp/EffectInfo.cpp Source/dsp/Effects.cpp Source/dsp/NamEffect.cpp Source/dsp/Engine.cpp Source/dsp/Looper.cpp Source/dsp/ToneMatch.cpp Source/dsp/MicRoom.cpp Source/dsp/SmartPitch.cpp Source/dsp/Practice.cpp Source/dsp/Meters.cpp)
     target_compile_definitions(OmniChainHostTest PRIVATE JucePlugin_Name="OmniChain"
         JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_ALSA=0 JUCE_JACK=0 JUCE_MODAL_LOOPS_PERMITTED=1 JUCE_DISPLAY_SPLASH_SCREEN=0 JUCE_USE_MP3AUDIOFORMAT=1)

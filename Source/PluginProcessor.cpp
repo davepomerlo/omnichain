@@ -163,8 +163,33 @@ void OmniChainProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& m
     if (usesMidi() && ! midi.isEmpty())
     {
         const double now = Time::getMillisecondCounterHiRes();
-        for (const auto meta : midi) midiMap.push (meta.getMessage(), now);   // acted on by the message thread
+        for (const auto meta : midi)
+        {
+            const auto msg = meta.getMessage();
+            if (msg.isMidiClock())
+            {
+                const int64 at = clockSamples + meta.samplePosition;
+                if (clockLastTick >= 0 && at > clockLastTick)
+                {
+                    const double iv = (double) (at - clockLastTick);
+                    // a gap of more than 4x the last tick (clock stopped and restarted) starts over
+                    if (clockN > 0 && iv > 4.0 * clockIntervals[(clockW + 47) % 48]) clockN = 0;
+                    clockIntervals[clockW] = iv; clockW = (clockW + 1) % 48; clockN = jmin (48, clockN + 1);
+                    if (clockN >= 12)
+                    {
+                        double sum = 0; for (int k = 0; k < clockN; ++k) sum += clockIntervals[(clockW - 1 - k + 48) % 48];
+                        const double sr = getSampleRate() > 0 ? getSampleRate() : 48000.0;
+                        clockBpm.store (jlimit (20.0, 400.0, 60.0 * sr / (24.0 * sum / clockN)));
+                    }
+                }
+                clockLastTick = at;
+            }
+            else if (msg.isMidiStart() && midiMap.followClock) beatResync.store (0.0);   // Start: bar 1, beat 1
+            else midiMap.push (msg, now);                                                // acted on by the message thread
+        }
     }
+    clockSamples += buffer.getNumSamples();
+    clockAge.store (clockLastTick >= 0 ? (double) (clockSamples - clockLastTick) : 1.0e9);
     ScopedNoDenormals noDenormals;
     const auto cpuStart = std::chrono::steady_clock::now();
     struct CpuMeter

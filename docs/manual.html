@@ -504,6 +504,17 @@
     <li>Mappings belong to your rig, not a preset, and are remembered.</li>
     <li>Inside a DAW, use the DAW's own MIDI learn: every knob, switch and the Snapshot parameter can be automated.</li>
   </ul>
+  <h3>Foot controller layout</h3>
+  <p><span class="ui">MIDI &gt; Foot controller: layout, program changes, clock...</span> draws your controller: choose how many <span class="ui">Switches</span> (2&ndash;12) and <span class="ui">Expression pedals</span> (0&ndash;2) it has. Click a switch, pick its job (next / previous preset, a snapshot, an effect on or off, the Delay's Tap or Twist, the Looper's buttons, Tap tempo, Tuner, Metronome, Record, Drums, the backing track), then press the switch: it's learnt. Pedals control a knob, a slot's mix, or the input, output or global mix. Each switch shows its MIDI message and lights up when you press it.</p>
+  <h3>Program changes</h3>
+  <ul>
+    <li><span class="ui">Pick presets in list order</span>: PC 1 is the first preset in the list, and so on (the factory presets, then yours).</li>
+    <li><span class="ui">Pick presets from my list</span>: your own list. Click <span class="ui">Add</span>, choose the bank, the program number and the preset. Bank Select (CC 0) before the Program Change picks the bank, for controllers with more than 128 programs.</li>
+    <li><span class="ui">Pick snapshots 1-8</span>: PC 1 to 8 (and 9 to 16 again, and so on) pick snapshots in the current preset.</li>
+    <li><span class="ui">Ignore</span>: only mapped program changes do anything.</li>
+  </ul>
+  <h3>MIDI clock</h3>
+  <p>With <span class="ui">Follow MIDI clock</span> on, the app's tempo follows MIDI clock from a drum machine, sequencer or controller, so synced delays, the drum machine, the metronome and the Looper stay in time with it. A Start message goes back to beat 1. When the clock stops, the tempo is yours again. In a DAW, OmniChain always follows the DAW's tempo.</p>
 </section>
 
 <section id="quality">
