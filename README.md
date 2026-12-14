@@ -83,12 +83,16 @@ cp -r OmniChain.vst3 ~/.vst3/ && cp -r OmniChain.lv2 ~/.lv2/ && cp OmniChain.cla
 The standalone app (`OmniChain.exe` / `OmniChain.app` / `OmniChain`) lets you plug your guitar interface in and play with no DAW needed.
 Set the audio device under *Options → Audio/MIDI settings*.
 
-## New in 2.10: Tone Match
+## New in 2.10: Tone Match, Mic & Room
 
 **Tone Match** (Filter & EQ) makes your sound match a record. Press **Song...** and pick a track (WAV, AIFF, FLAC, Ogg or MP3),
 or press **Reference** and play through any sound you like. Then press **My tone** and play for about 12 seconds. A 30-band
 EQ turns your tone into the reference's. **Amount**, **Smooth**, **Low / High** (only match the guitar's range), **Max** and
 **Output**. The curves are saved with projects, presets and A/B. See [Tone Match](https://davepomerlo.github.io/omnichain/manual.html#tonematch) in the manual.
+
+**Mic & Room** (Drive & Amp) puts virtual microphones in front of your cabinet. Drag a mic across the speaker (centre to
+edge) and closer or further away, choose *Dynamic 57*, *Dynamic 421*, *Condenser 414* or *Ribbon 121*, blend in a second mic
+and add a room mic. Put it after a Cab IR, a NAM full rig or Amp + Cab.
 
 ## New in 2.9: a four-track Looper
 
@@ -485,7 +489,7 @@ expression pedal. Any other knob can be linked the same way, for example Freeze 
 | New in 2.3 | Typed knob values, typed delay time / tempo, offline-first TONE3000 downloads inbox |
 | New in 2.4 | MIDI learn for footswitches and expression pedals in the standalone app and in Logic / MainStage (OmniChain MIDI) |
 | New in 2.9 | **Bass Preamp**, crossover split in parallel routing, bass cabinets in Amp + Cab, tuner and Guitar Synth down to low B |
-| New in 2.10 | **Tone Match** (match a song or any sound: 30-band EQ learned from a reference and your playing) |
+| New in 2.10 | **Tone Match** (match a song or any sound: 30-band EQ learned from a reference and your playing), **Mic & Room** (two draggable virtual mics and a room mic) |
 | Loaders | **NAM Capture** (Neural Amp Modeler `.nam`), **Cab IR Loader** (`.wav/.aif/.flac`, zero-latency partitioned convolution) |
 
 ### About "zero latency"

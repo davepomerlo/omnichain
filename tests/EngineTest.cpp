@@ -5,6 +5,7 @@
 #include "../Source/dsp/Looper.h"
 #include "../Source/dsp/ToneMatch.h"
 #include <functional>
+#include <array>
 #include "json.hpp"
 #include <filesystem>
 #include <fstream>
@@ -808,6 +809,80 @@ int main (int argc, char** argv)
         }
         std::printf ("tone match: %s\n", mf ? "FAILED" : "all OK");
         failures += mf;
+    }
+
+    // ---------- 8. Mic & Room: mic types, position, distance, blend, room ----------
+    {
+        using namespace oc::match;
+        int rf = 0;
+        auto check = [&] (bool ok, const char* what) { std::printf ("  mic %-61s %s\n", what, ok ? "OK" : "<-- FAIL"); if (! ok) ++rf; };
+        // noise through the effect with these knobs; returns the band spectrum (dB) of the output
+        auto measure = [&] (std::array<float, 8> v, double rate, float* out, float* rmsOut = nullptr)
+        {
+            auto fx = createEffect (FxMicRoom); fx->prepare (rate, 256);
+            Analyzer a; a.prepare (rate); Rng g; std::vector<float> L (256), R (256); Context ctx; ctx.sampleRate = rate;
+            double acc = 0; long cnt = 0;
+            for (int b = 0; b < (int) (4.0 * rate / 256); ++b)
+            {
+                for (int i = 0; i < 256; ++i) L[(size_t) i] = R[(size_t) i] = 0.1f * g.bi();
+                fx->process (L.data(), R.data(), 256, v.data(), ctx);
+                if (b > 20) { a.push (L.data(), 256); for (float x : L) { acc += x * x; ++cnt; } }
+            }
+            a.curve (out);
+            if (rmsOut) *rmsOut = (float) std::sqrt (acc / cnt);
+        };
+        auto bandsDb = [] (const float* c, float lo, float hi) { double p = 0; for (int b = 0; b < kBands; ++b) if (bandHz (b) >= lo && bandHz (b) <= hi) p += std::pow (10.0, c[b] / 10.0); return 10.0 * std::log10 (p + 1e-30); };
+        float a[kBands], b2[kBands]; float r1 = 0;
+        measure ({ 0, 0, 3, 0, 60, 50, 0, 40 }, sr, a, &r1);
+        measure ({ 0, 100, 3, 0, 60, 50, 0, 40 }, sr, b2);
+        std::printf ("  mic   above 4 kHz: cap %.1f dB, edge %.1f dB\n", bandsDb (a, 4000, 16000), bandsDb (b2, 4000, 16000));
+        check (bandsDb (a, 4000, 16000) - bandsDb (b2, 4000, 16000) > 8.0, "the edge of the speaker is darker than the cap");
+        {
+            // the guitar range (200 Hz - 3 kHz) keeps about its level
+            Analyzer in; in.prepare (sr); Rng g; std::vector<float> x ((size_t) sr * 4); for (auto& y : x) y = 0.1f * g.bi(); in.push (x.data(), (int) x.size());
+            float ci[kBands]; in.curve (ci);
+            const double d = bandsDb (a, 200, 3000) - bandsDb (ci, 200, 3000);
+            std::printf ("  mic   level change 200 Hz - 3 kHz: %+.1f dB (whole band %+.1f dB)\n", d, 20.0 * std::log10 (r1 / 0.1));
+            check (std::abs (d) < 3.0, "about the same level as the input in the guitar range");
+        }
+        measure ({ 0, 30, 1, 0, 60, 50, 0, 40 }, sr, a);
+        measure ({ 0, 30, 30, 0, 60, 50, 0, 40 }, sr, b2);
+        check (bandsDb (a, 60, 200) - bandsDb (b2, 60, 200) > 3.0, "close up has more bass (proximity effect)");
+        measure ({ 3, 30, 3, 0, 60, 50, 0, 40 }, sr, a);
+        measure ({ 2, 30, 3, 0, 60, 50, 0, 40 }, sr, b2);
+        check (bandsDb (b2, 5000, 16000) - bandsDb (a, 5000, 16000) > 4.0, "a ribbon is darker than a condenser");
+        // a second mic that's the same as the first changes nothing; blend moves between two different ones
+        measure ({ 0, 30, 3, 0, 60, 100, 0, 40 }, sr, a);
+        measure ({ 0, 30, 3, 1, 30, 100, 0, 40 }, sr, b2);
+        float worst = 0; for (int k = 3; k < 28; ++k) worst = std::max (worst, std::abs (a[k] - b2[k]));
+        check (worst < 0.2f, "Mic 2 = Mic 1 at the same spot sounds the same");
+        measure ({ 0, 30, 3, 4, 30, 100, 0, 40 }, sr, b2);
+        check (bandsDb (a, 5000, 16000) - bandsDb (b2, 5000, 16000) > 4.0, "Blend 100% is all Mic 2 (a ribbon)");
+        // the room: an impulse rings on only when Room is up
+        for (int on = 0; on < 2; ++on)
+        {
+            auto fx = createEffect (FxMicRoom); fx->prepare (sr, 256);
+            std::array<float, 8> v { 0, 30, 3, 0, 60, 50, on ? 80.0f : 0.0f, 60 };
+            std::vector<float> L (256), R (256); Context ctx; ctx.sampleRate = sr; double late = 0;
+            for (int b = 0; b < (int) (0.6 * sr / 256); ++b)
+            {
+                std::fill (L.begin(), L.end(), 0.0f); std::fill (R.begin(), R.end(), 0.0f);
+                if (b == 0) L[0] = R[0] = 1.0f;
+                fx->process (L.data(), R.data(), 256, v.data(), ctx);
+                if (b * 256 > sr * 0.12) for (float x : L) late += x * x;
+            }
+            const double lateDb = 10 * std::log10 (late + 1e-30);
+            std::printf ("  mic   energy after 120 ms with Room %s: %.1f dB\n", on ? "80%" : "0", lateDb);
+            check (on ? lateDb > -40.0 : lateDb < -100.0, on ? "Room adds reflections and a tail" : "Room 0 adds nothing");
+        }
+        for (double rate : { 44100.0, 96000.0, 192000.0 })
+        {
+            float c[kBands], rr = 0;
+            measure ({ 3, 100, 30, 2, 0, 50, 100, 100 }, rate, c, &rr);
+            check (std::isfinite (rr) && rr < 1.0f, rate < 50000 ? "44.1 kHz: stable at the extremes" : rate < 100000 ? "96 kHz: stable at the extremes" : "192 kHz: stable at the extremes");
+        }
+        std::printf ("mic & room: %s\n", rf ? "FAILED" : "all OK");
+        failures += rf;
     }
 
     std::printf ("\n%s (%d failures)\n", failures ? "FAILED" : "ALL OK", failures);
