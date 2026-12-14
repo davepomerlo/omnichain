@@ -3033,6 +3033,9 @@ void OmniChainPanel::showMoreMenu()
         for (int i = 0; i < names.size(); ++i) th.addItem (70 + i, names[i], true, ocui::currentTheme() == i);
         m.addSubMenu ("Theme", th);
     }
+    m.addItem (16, "Export a preset pack...");
+    m.addItem (17, "Import a preset pack...");
+    m.addSeparator();
     m.addItem (13, "User manual");
     m.addItem (14, "Community presets");
     SafePointer<OmniChainPanel> safe (this);
@@ -3088,6 +3091,14 @@ void OmniChainPanel::showMoreMenu()
                 });
                 break;
             case 6: OmniChainProcessor::getUserPresetFolder().startAsProcess(); break;
+            case 16: safe->showPackExport(); break;
+            case 17:
+                safe->chooser = std::make_unique<FileChooser> ("Import a preset pack", File::getSpecialLocation (File::userHomeDirectory).getChildFile ("Downloads"), "*.ocpack");
+                safe->chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles, [safe] (const FileChooser& fc)
+                {
+                    if (safe != nullptr && fc.getResult().existsAsFile()) safe->importPack (fc.getResult());
+                });
+                break;
             case 13: URL ("https://davepomerlo.github.io/omnichain/manual.html").launchInDefaultBrowser(); break;
             case 14: URL ("https://github.com/davepomerlo/omnichain/tree/main/community-presets").launchInDefaultBrowser(); break;
             case 50: case 51: case 52:
@@ -3128,12 +3139,13 @@ void OmniChainPanel::showMoreMenu()
 
 bool OmniChainPanel::isInterestedInFileDrag (const StringArray& files)
 {
-    for (auto& f : files) if (File (f).hasFileExtension ("ocpreset")) return true;
+    for (auto& f : files) if (File (f).hasFileExtension ("ocpreset;ocpack")) return true;
     return false;
 }
 
 void OmniChainPanel::filesDropped (const StringArray& files, int, int)
 {
+    for (auto& f : files) if (File (f).hasFileExtension ("ocpack")) { importPack (File (f)); return; }
     for (auto& f : files) if (File (f).hasFileExtension ("ocpreset")) { importPreset (File (f)); break; }
 }
 

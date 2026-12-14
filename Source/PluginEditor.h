@@ -252,6 +252,26 @@ private:
     float inPk = 0.0f, inHold = 0.0f; double inHoldAt = 0.0;
 };
 
+// Export a preset pack: tick presets, name the pack, then choose where to save the .ocpack
+class PackExportDialog : public juce::Component
+{
+public:
+    explicit PackExportDialog (const juce::String& currentPreset);
+    void paint (juce::Graphics&) override;
+    void resized() override;
+    std::function<void (juce::Array<juce::File>, juce::String name, juce::String author, juce::String notes)> onExport;
+    std::function<void()> onCancel;
+    int numTicked() const;
+private:
+    juce::Array<juce::File> files;
+    juce::OwnedArray<juce::ToggleButton> ticks;
+    juce::Component list;
+    juce::Viewport view;
+    juce::TextEditor name, author, notes;
+    juce::Label nameL, authorL, notesL, info;
+    juce::TextButton allBtn { "All" }, noneBtn { "None" }, exportBtn { "Export..." }, cancelBtn { "Cancel" };
+};
+
 // A button that reports press and release (for momentary actions like the delay's Twist)
 class HoldButton : public juce::TextButton
 {
@@ -552,6 +572,8 @@ private:
     void doSave (const juce::String& name);
     void showMoreMenu();
     void importPreset (const juce::File& f);
+    void importPack (const juce::File& f);
+    void showPackExport();
     bool isUserPreset() const { return proc.userPresetFile (proc.currentPresetName).existsAsFile(); }
 public:
     std::function<void (float)> onScaleChosen;
