@@ -2814,6 +2814,15 @@ OmniChainPanel::OmniChainPanel (OmniChainProcessor& p) : proc (p)
     addChildComponent (browser);
     addChildComponent (live);
     addChildComponent (looper);
+    addChildComponent (practice);
+    practice.onClose = [this] { showPractice (false); };
+    if (proc.isStandalone())
+    {
+        practiceBtn.getProperties().set ("small", true);
+        addAndMakeVisible (practiceBtn);
+        practiceBtn.setTooltip ("Practice: a drum machine, and a song player that slows down, changes key and loops a section");
+        practiceBtn.onClick = [this] { showPractice (! practice.isVisible()); };
+    }
     live.onClose = [this] { live.setVisible (false); };
     looper.onClose = [this] { looper.setVisible (false); };
     for (auto* b : { &modBtn, &liveBtn, &looperBtn }) { b->getProperties().set ("small", true); addAndMakeVisible (*b); }
@@ -3214,8 +3223,9 @@ void OmniChainPanel::paint (Graphics& g)
 
     g.setColour (ocui::textDim.withAlpha (0.8f));
     g.setFont (Font (11.5f));
-    g.drawText (tr ("Drag a slot header to reorder  |  right-click a header for patches / kill dry / tails, a knob for modulation  |  drop .nam / .wav / presets onto the window"),
-                200, getHeight() - 22, getWidth() - 240, 16, Justification::centred);
+    const int hx = (practiceBtn.isVisible() ? practiceBtn.getRight() : looperBtn.getRight()) + 16;
+    g.drawFittedText (tr ("Drag a slot header to reorder  |  right-click a header for patches / kill dry / tails, a knob for modulation  |  drop .nam / .wav / presets onto the window"),
+                      hx, getHeight() - 22, getWidth() - 40 - hx, 16, Justification::centred, 1, 0.8f);
 }
 
 void OmniChainPanel::resized()
@@ -3259,13 +3269,15 @@ void OmniChainPanel::resized()
         auto bottom = area.removeFromBottom (26).reduced (16, 3);
         modBtn.setBounds (bottom.removeFromLeft (92).withTrimmedBottom (1)); bottom.removeFromLeft (6);
         liveBtn.setBounds (bottom.removeFromLeft (80).withTrimmedBottom (1)); bottom.removeFromLeft (6);
-        looperBtn.setBounds (bottom.removeFromLeft (70).withTrimmedBottom (1));
+        looperBtn.setBounds (bottom.removeFromLeft (70).withTrimmedBottom (1)); bottom.removeFromLeft (6);
+        practiceBtn.setBounds (bottom.removeFromLeft (78).withTrimmedBottom (1));
     }
     area.reduce (16, 4);
     tunerOverlay.setBounds (area.reduced (60, 40));
     browser.setBounds (area.reduced (40, 10));
     live.setBounds (area);
     looper.setBounds (area);
+    practice.setBounds (area);
     const int gapX = 22, gapY = 26;
     const int cw = (area.getWidth() - 3 * gapX) / 4, ch = (area.getHeight() - gapY) / 2;
     for (int i = 0; i < oc::kNumSlots; ++i)
@@ -3317,4 +3329,10 @@ void OmniChainPanel::showLooper (int slot)
     looper.showFor (slot);
     looper.setVisible (true);
     looper.toFront (true);
+}
+
+void OmniChainPanel::showPractice (bool show)
+{
+    practice.setVisible (show);
+    if (show) practice.toFront (true);
 }

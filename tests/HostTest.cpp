@@ -1668,6 +1668,121 @@ int main (int argc, char** argv)
         CHECK (fin, "smart pitch audio stays finite");
     }
 
+    // 31. v2.10: practice tools (drums on the beat clock, a song slowed down / transposed / looped; heard, not recorded)
+    {
+        AudioProcessor::setTypeOfNextNewPlugin (AudioProcessor::wrapperType_Standalone);
+        OmniChainProcessor q;
+        AudioProcessor::setTypeOfNextNewPlugin (AudioProcessor::wrapperType_Undefined);
+        q.setPlayConfigDetails (2, 2, sr, bs); q.prepareToPlay (sr, bs);
+        for (int sl = 0; sl < 8; ++sl) q.setSlotType (sl, oc::FxNone, true);
+        q.engine.service();
+        bool fin = true;
+        // silent input; returns the output's peak, and counts rising zero crossings of the left channel
+        auto play = [&] (double secs, int* crossings = nullptr) -> float
+        {
+            AudioBuffer<float> b (2, bs); MidiBuffer m; float pk = 0.0f, prev = 0.0f;
+            for (int k = 0; k < (int) (secs * sr / bs); ++k)
+            {
+                b.clear(); q.processBlock (b, m);
+                for (int i = 0; i < bs; ++i)
+                {
+                    const float v = b.getSample (0, i);
+                    if (! std::isfinite (v)) fin = false;
+                    pk = std::max (pk, std::abs (v));
+                    if (crossings != nullptr && prev <= 0.0f && v > 0.0f) ++*crossings;
+                    prev = v;
+                }
+            }
+            return pk;
+        };
+        CHECK (play (0.3) < 1e-6f, "silence with nothing on");
+        q.hostlessBpm = 120.0f; q.drumStyle = 0; q.drumsOn = true;
+        const float dpk = play (2.0);
+        std::printf ("drums (Rock, 120 BPM): peak %.3f\n", dpk);
+        CHECK (dpk > 0.05f && dpk < 1.5f, "the drums play");
+        CHECK (q.describeMidiTarget ("drums") == "Drums on / off" && q.describeMidiTarget ("backing").contains ("Backing"), "drums and song play can be mapped to footswitches");
+        // the recorder takes the chain's output only
+        CHECK (q.startRecording(), "start recording");
+        play (1.0);
+        q.stopRecording();
+        {
+            std::unique_ptr<AudioFormatReader> rd (WavAudioFormat().createReaderFor (q.lastRecording.createInputStream().release(), true));
+            float rpk = 1.0f;
+            if (rd != nullptr) { AudioBuffer<float> rb ((int) rd->numChannels, (int) rd->lengthInSamples); rd->read (&rb, 0, rb.getNumSamples(), 0, true, true); rpk = rb.getMagnitude (0, rb.getNumSamples()); }
+            CHECK (rd != nullptr && rd->lengthInSamples > sr * 0.5 && rpk < 1e-6f, "the drums are heard but not recorded");
+            rd.reset();
+            q.lastRecording.deleteFile(); q.lastDIRecording.deleteFile();
+        }
+        q.drumsOn = false;
+        play (0.5);
+        // a 3 s, 44.1 kHz song with a 220 Hz tone: resampled to the device rate on loading
+        File song = File::getSpecialLocation (File::tempDirectory).getChildFile ("omnichain practice song.wav");
+        {
+            song.deleteFile();
+            std::unique_ptr<AudioFormatWriter> w (WavAudioFormat().createWriterFor (new FileOutputStream (song), 44100.0, 2, 24, {}, 0));
+            AudioBuffer<float> t (2, 3 * 44100);
+            for (int i = 0; i < t.getNumSamples(); ++i) { const float v = 0.5f * (float) std::sin (2.0 * MathConstants<double>::pi * 220.0 * i / 44100.0); t.setSample (0, i, v); t.setSample (1, i, v); }
+            w->writeFromAudioSampleBuffer (t, 0, t.getNumSamples());
+        }
+        String err;
+        CHECK (q.loadBacking (song, err) && q.hasBacking() && std::abs (q.getBackingLength() - 3.0) < 0.01 && ! q.backingPeaks.empty(), "load a song (resampled from 44.1 kHz)");
+        q.backingVol = 1.0f; q.backingSpeed = 1.0f; q.backingSemis = 0.0f;
+        q.backingPlaying = true;
+        int zc = 0; play (1.0, &zc);
+        std::printf ("song at 100 %%: %d Hz, at %.2f s after 1 s\n", zc, q.getBackingSeconds());
+        CHECK (std::abs (zc - 220) <= 3 && std::abs (q.getBackingSeconds() - 1.0) < 0.1, "100 %: the song plays at its own pitch and speed");
+        q.seekBacking (0.0); q.backingSpeed = 0.5f; q.backingSemis = 12.0f;
+        play (0.1);
+        zc = 0; const double t0 = q.getBackingSeconds(); play (1.0, &zc);
+        std::printf ("song at 50 %%, +12: %d Hz, moved %.2f s in 1 s\n", zc, q.getBackingSeconds() - t0);
+        CHECK (std::abs (zc - 440) <= 6 && std::abs (q.getBackingSeconds() - t0 - 0.5) < 0.1, "half speed an octave up: 440 Hz, half as fast");
+        // A-B loop
+        q.backingSpeed = 1.0f; q.backingSemis = 0.0f;
+        q.backingA = 1.0; q.backingB = 1.5; q.backingLoop = true; q.seekBacking (1.0);
+        double lo = 9, hi = 0;
+        for (int k = 0; k < 40; ++k) { play (0.05); lo = std::min (lo, q.getBackingSeconds()); hi = std::max (hi, q.getBackingSeconds()); }
+        std::printf ("A-B loop 1.0 - 1.5 s: played %.2f .. %.2f s\n", lo, hi);
+        CHECK (lo > 0.95 && hi < 1.6, "the A-B loop repeats its section");
+        // without a loop the song stops at its end and goes back to the start
+        q.backingLoop = false; q.seekBacking (2.6);
+        play (0.8);
+        for (int i = 0; i < 4; ++i) MessageManager::getInstance()->runDispatchLoopUntil (30);
+        CHECK (! q.backingPlaying.load() && q.getBackingSeconds() < 0.1, "the song stops at its end");
+        // drum settings are kept, the song isn't part of the sound
+        q.drumStyle = 3; q.drumVol = 0.4f; q.drumFills = false;
+        MemoryBlock mb; q.getStateInformation (mb);
+        {
+            OmniChainProcessor r; r.setPlayConfigDetails (2, 2, sr, bs); r.prepareToPlay (sr, bs);
+            r.setStateInformation (mb.getData(), (int) mb.getSize());
+            CHECK (r.drumStyle.load() == 3 && std::abs (r.drumVol.load() - 0.4f) < 1e-3f && ! r.drumFills.load() && ! r.drumsOn.load(), "drum settings are remembered (drums start off)");
+        }
+        // the Practice view (app), with a section marked
+        q.backingA = 0.8; q.backingB = 1.9; q.backingLoop = true; q.seekBacking (1.2); q.drumsOn = true; q.drumStyle = 1; q.backingPlaying = true;
+        for (int lang = 0; lang < 2; ++lang)
+        {
+            if (lang == 1) oc_i18n::set (oc_i18n::Japanese);
+            std::unique_ptr<AudioProcessorEditor> ed (q.createEditor());
+            ed->setVisible (true);
+            OmniChainPanel* pn = nullptr;
+            for (int i = 0; i < ed->getNumChildComponents() && pn == nullptr; ++i) pn = dynamic_cast<OmniChainPanel*> (ed->getChildComponent (i));
+            CHECK (pn != nullptr, "panel");
+            if (pn == nullptr) break;
+            pn->showPractice (true);
+            q.backingPlaying = false;
+            for (int i = 0; i < 4; ++i) { play (0.05); MessageManager::getInstance()->runDispatchLoopUntil (40); }
+            CHECK (pn->getPracticeView().isVisible(), "the Practice view opens");
+            auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
+            File f (outDir + (lang ? "/omnichain_v210_practice_ja.png" : "/omnichain_v210_practice.png")); f.deleteFile(); FileOutputStream os (f); PNGImageFormat().writeImageToStream (img, os);
+            std::printf ("wrote %s\n", f.getFullPathName().toRawUTF8());
+            ed.reset();
+            if (lang == 1) oc_i18n::set (oc_i18n::English);
+            q.backingPlaying = true;
+        }
+        q.unloadBacking();
+        song.deleteFile();
+        CHECK (! q.hasBacking() && fin, "practice audio stays finite");
+    }
+
     std::printf ("\n%s (%d failures)\n", failures ? "FAILED" : "ALL HOST TESTS OK", failures);
     return failures ? 1 : 0;
 }

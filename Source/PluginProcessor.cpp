@@ -142,6 +142,9 @@ void OmniChainProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     engine.prepare (sampleRate, samplesPerBlock);
     monoScratch.assign ((size_t) jmax (samplesPerBlock, 4096), 0.0f);
     diScratch.setSize (2, jmax (2 * samplesPerBlock, 4096));
+    drums.prepare (sampleRate);
+    stretcher.prepare (sampleRate);
+    if (hasBacking() && std::abs (backingRate - sampleRate) > 0.5) backingReload = true;   // re-read at the new rate
     setLatencySamples (0);
 }
 
@@ -183,7 +186,12 @@ void OmniChainProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& m
     const bool dawRolling = ctx.playing && hostPpq;
     const bool metro = metronomeOn.load (std::memory_order_relaxed);
     if (const double rs = beatResync.exchange (-1.0); rs >= 0.0) hostBeat = rs;
-    if (metro && ! metroWasOn && ! dawRolling) hostBeat = std::ceil (hostBeat / ctx.beatsPerBar - 1.0e-9) * ctx.beatsPerBar;   // count in from a bar line
+    const bool drumsNow = drumsOn.load (std::memory_order_relaxed);
+    if (drumsNow && ! drumsWasOn) drums.reset();
+    // count in from a bar line (the drums only move the clock when the metronome isn't already keeping it)
+    if (((metro && ! metroWasOn) || (drumsNow && ! drumsWasOn && ! metro)) && ! dawRolling)
+        hostBeat = std::ceil (hostBeat / ctx.beatsPerBar - 1.0e-9) * ctx.beatsPerBar;
+    drumsWasOn = drumsNow;
     ctx.beatPos = dawRolling ? ctx.ppq : hostBeat;
     const double blockBeat = ctx.beatPos;
     hostHasTempo.store (hostTempo, std::memory_order_relaxed);
@@ -286,6 +294,7 @@ void OmniChainProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& m
     const double beatsPerSample = ctx.bpm / (60.0 * ctx.sampleRate);
     hostBeat = dawRolling ? blockBeat + n * beatsPerSample : hostBeat + n * beatsPerSample;
     if (tuning) { buffer.clear(); metroWasOn = metro; return; }    // mute while tuning
+    mixPractice (buffer, n, numOut, blockBeat, ctx, dawRolling);
 
     if (metro)
     {
@@ -361,6 +370,9 @@ void OmniChainProcessor::getStateInformation (MemoryBlock& destData)
     state.setProperty ("quality", quality.load(), nullptr);
     state.setProperty ("inputMode", inputMode.load(), nullptr);
     state.setProperty ("recordDI", recordDI.load(), nullptr);
+    state.setProperty ("drumStyle", drumStyle.load(), nullptr);
+    state.setProperty ("drumVol", drumVol.load(), nullptr);
+    state.setProperty ("drumFills", drumFills.load(), nullptr);
     for (int sl = 0; sl < oc::kNumSlots; ++sl)
     {
         // Looper settings: "index=value" pairs for the ones not at their default
@@ -399,6 +411,9 @@ void OmniChainProcessor::setStateInformation (const void* data, int sizeInBytes)
             // The app is for playing a guitar, so it starts in mono there (the 2i2's input 2 hiss in the right ear).
             inputMode = jlimit (0, (int) NumInputModes - 1, (int) apvts.state.getProperty ("inputMode", isStandalone() ? (int) InMono1 : (int) InStereo));
             recordDI = (bool) apvts.state.getProperty ("recordDI", true);
+            drumStyle = jlimit (0, oc::practice::kNumStyles - 1, (int) apvts.state.getProperty ("drumStyle", 0));
+            drumVol = (float) (double) apvts.state.getProperty ("drumVol", 0.6);
+            drumFills = (bool) apvts.state.getProperty ("drumFills", true);
             loadLoopOpts (apvts.state);
             pushAllToneMatch();
             pushRoutingToEngine();
@@ -2252,4 +2267,106 @@ void OmniChainProcessor::serviceRender()
     else renderMessage = renderer->error.isNotEmpty() ? oc_i18n::tr (renderer->error) : oc_i18n::tr ("Render stopped");
     ++renderSerial;
     renderer.reset();
+}
+
+// ------------------------------------------------------------------ practice tools
+StringArray OmniChainProcessor::drumStyleNames()
+{
+    return { "Rock", "Pop 16ths", "Funk", "Shuffle", "Metal", "Half-time", "Disco", "Reggae" };
+}
+
+void OmniChainProcessor::mixPractice (AudioBuffer<float>& buffer, int n, int numOut, double blockBeat, const oc::Context& ctx, bool)
+{
+    if (const double sk = backingSeek.exchange (-1.0); sk >= 0.0 && backingRate > 0.0)
+    {
+        stretcher.seek (sk * backingRate);
+        backingPos.store (sk * backingRate);
+    }
+    const bool dOn = drumsOn.load (std::memory_order_relaxed);
+    const bool bOn = backingPlaying.load (std::memory_order_relaxed) && backingActive.load (std::memory_order_acquire) != nullptr;
+    if (! dOn && ! bOn) return;
+    const ScopedTryLock sl (backingLock);
+    auto* bb = bOn && sl.isLocked() ? backingActive.load() : nullptr;
+    const double beatsPerSample = ctx.bpm / (60.0 * ctx.sampleRate);
+    const int style = drumStyle.load (std::memory_order_relaxed);
+    const float dv = drumVol.load (std::memory_order_relaxed), bv = backingVol.load (std::memory_order_relaxed);
+    const bool fills = drumFills.load (std::memory_order_relaxed), loop = backingLoop.load (std::memory_order_relaxed);
+    const double speed = jlimit (0.5, 1.5, (double) backingSpeed.load (std::memory_order_relaxed));
+    const double semis = jlimit (-12.0, 12.0, (double) backingSemis.load (std::memory_order_relaxed));
+    double a = backingA.load() * backingRate, b = backingB.load() * backingRate;
+    const bool ab = loop && b > a;
+    if (! ab) { a = 0.0; b = 0.0; }
+    for (int done = 0; done < n;)
+    {
+        const int m = jmin (n - done, diScratch.getNumSamples());
+        diScratch.clear (0, 0, m); diScratch.clear (1, 0, m);
+        float* pl = diScratch.getWritePointer (0); float* pr = diScratch.getWritePointer (1);
+        if (dOn) drums.process (pl, pr, m, blockBeat + done * beatsPerSample, ctx.bpm, ctx.beatsPerBar, style, dv, fills);
+        if (bb != nullptr)
+        {
+            const float* src[2] = { bb->getReadPointer (0), bb->getReadPointer (bb->getNumChannels() > 1 ? 1 : 0) };
+            if (! stretcher.process (src, bb->getNumChannels(), bb->getNumSamples(), pl, pr, m, speed, semis, bv, loop, a, b))
+            {
+                stretcher.seek (0.0); backingPlaying = false; bb = nullptr;      // the end: back to the start, stopped
+            }
+            backingPos.store (stretcher.position(), std::memory_order_relaxed);
+        }
+        if (numOut > 1)
+        {
+            FloatVectorOperations::add (buffer.getWritePointer (0, done), pl, m);
+            FloatVectorOperations::add (buffer.getWritePointer (1, done), pr, m);
+        }
+        else
+        {
+            float* o = buffer.getWritePointer (0, done);
+            for (int i = 0; i < m; ++i) o[i] += 0.5f * (pl[i] + pr[i]);
+        }
+        done += m;
+    }
+}
+
+bool OmniChainProcessor::loadBacking (const File& f, String& error)
+{
+    const double rate = getSampleRate() > 0 ? getSampleRate() : 48000.0;
+    double fr = 0;
+    auto buf = readWholeFile (formats, f, rate, 15.0 * 60.0, fr, error);
+    if (buf == nullptr) return false;
+    if (buf->getNumSamples() < (int) (rate * 0.5)) { error = "The file is too short"; return false; }
+    std::vector<float> peaks;
+    const int per = jmax (1, roundToInt (rate / 100.0));
+    for (int i = 0; i < buf->getNumSamples(); i += per)
+    {
+        const int k = jmin (per, buf->getNumSamples() - i);
+        float pk = 0.0f;
+        for (int c = 0; c < buf->getNumChannels(); ++c) pk = jmax (pk, buf->getMagnitude (c, i, k));
+        peaks.push_back (pk);
+    }
+    backingPlaying = false;
+    {
+        const ScopedLock sl (backingLock);
+        backingActive = nullptr;
+        backingBuf = std::move (buf);
+        backingRate = rate;
+        backingLen = backingBuf->getNumSamples() / rate;
+        backingActive = backingBuf.get();
+    }
+    backingPeaks = std::move (peaks);
+    backingFile = f;
+    backingA = 0.0; backingB = 0.0;
+    backingPos = 0.0;
+    seekBacking (0.0);
+    return true;
+}
+
+void OmniChainProcessor::unloadBacking()
+{
+    backingPlaying = false;
+    {
+        const ScopedLock sl (backingLock);
+        backingActive = nullptr;
+    }
+    backingBuf.reset();
+    backingPeaks.clear();
+    backingFile = File();
+    backingLen = 0.0; backingPos = 0.0;
 }

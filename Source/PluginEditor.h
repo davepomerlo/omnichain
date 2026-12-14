@@ -190,6 +190,41 @@ private:
     float st[oc::loop::kNumStatus] = {};
 };
 
+// Practice (app): a drum machine that follows the tempo, and a backing-track player that slows a song down or changes
+// its key without changing the other, with an A-B loop for the hard bits
+class PracticeView : public juce::Component, public juce::FileDragAndDropTarget, private juce::Timer
+{
+public:
+    explicit PracticeView (OmniChainProcessor& p);
+    void paint (juce::Graphics&) override;
+    void resized() override;
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
+    void mouseUp (const juce::MouseEvent&) override;
+    void visibilityChanged() override { if (isVisible()) { refresh(); startTimerHz (25); } else stopTimer(); }
+    bool isInterestedInFileDrag (const juce::StringArray& files) override;
+    void filesDropped (const juce::StringArray& files, int, int) override;
+    std::function<void()> onClose;
+    bool openSong (const juce::File& f);
+    void refresh();
+private:
+    void timerCallback() override;
+    void chooseSong();
+    double timeAt (int x) const;
+    int xAt (double seconds) const;
+    OmniChainProcessor& proc;
+    RCButton drumsBtn { "Drums" }, playBtn { "Play" };
+    juce::TextButton fillsBtn { "Fills" }, openBtn { "Open song..." }, startBtn { "To start" }, setA { "Set A" }, setB { "Set B" },
+                     loopBtn { "Loop A-B" }, clearAB { "Clear A-B" }, closeBtn { "Close" };
+    juce::ComboBox style;
+    juce::Slider tempo, drumVol, speed, semis, songVol;
+    juce::Label tempoL, drumVolL, speedL, semisL, songVolL, message;
+    juce::Rectangle<int> header, drumsR, songR, waveR, infoR;
+    std::unique_ptr<juce::FileChooser> chooser;
+    double shownPos = -1.0, dragFrom = -1.0;
+    bool dragged = false;
+};
+
 // A button that reports press and release (for momentary actions like the delay's Twist)
 class HoldButton : public juce::TextButton
 {
@@ -517,9 +552,13 @@ private:
     LiveView live { proc };
     LooperView looper { proc };
     juce::TextButton looperBtn { "Looper" };
+    PracticeView practice { proc };
+    juce::TextButton practiceBtn { "Practice" };
 public:
     void showLooper (int slot);            // -1 = the first Looper in the chain (or offer to add one)
     LooperView& getLooperView() { return looper; }
+    PracticeView& getPracticeView() { return practice; }
+    void showPractice (bool show);
 private:
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (OmniChainPanel)

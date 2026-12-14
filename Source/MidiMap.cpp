@@ -80,7 +80,7 @@ void MidiMap::fromXmlString (const String& s)
 MidiTargetKind MidiMap::kindOf (const String& t)
 {
     if (t.startsWith ("preset.") || t.startsWith ("snapshot.") || t == "tempo.tap" || t.endsWith (".tap") || t.contains (".loop.") || t.contains (".match.")) return MidiTargetKind::Trigger;
-    if (t == "tuner" || t == "metronome" || t == "record" || t.endsWith (".byp")) return MidiTargetKind::Toggle;
+    if (t == "tuner" || t == "metronome" || t == "record" || t == "drums" || t == "backing" || t.endsWith (".byp")) return MidiTargetKind::Toggle;
     if (t.endsWith (".twist")) return MidiTargetKind::Momentary;
     if (t == "g.in" || t == "g.out" || t == "g.mix" || t.endsWith (".mix")) return MidiTargetKind::Continuous;
     const auto what = t.fromFirstOccurrenceOf (".", false, false);
@@ -134,6 +134,8 @@ String OmniChainProcessor::describeMidiTarget (const String& t)
     if (t == "preset.prev") return "Previous preset";
     if (t == "tuner") return "Tuner on / off";
     if (t == "metronome") return "Metronome on / off";
+    if (t == "drums") return "Drums on / off";
+    if (t == "backing") return "Backing track play / pause";
     if (t == "record") return "Record / stop recording";
     if (t == "tempo.tap") return "Tap tempo";
     return t;
@@ -188,6 +190,8 @@ void OmniChainProcessor::runMidiAction (const MidiBinding& b, float value, bool 
             if (isPositiveAndBelow (s, oc::kNumSlots)) { auto* p = param (s, "byp"); setParamValue (p, p->getValue() > 0.5f ? 0.0f : 1.0f); }
             else if (t == "tuner") tunerOn = ! tunerOn.load();
             else if (t == "metronome") metronomeOn = ! metronomeOn.load();
+            else if (t == "drums") drumsOn = ! drumsOn.load();
+            else if (t == "backing") { if (hasBacking()) backingPlaying = ! backingPlaying.load(); }
             else if (t == "record") { if (isRecording()) stopRecording(); else startRecording(); }
             break;
         case MidiTargetKind::Momentary:
