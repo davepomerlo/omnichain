@@ -79,6 +79,7 @@
     <li><a href="#amps">Amps and cabinets</a></li>
     <li><a href="#bass">Playing bass</a></li>
     <li><a href="#tonematch">Tone Match</a></li>
+    <li><a href="#pitch">Harmonies, capo and whammy</a></li>
     <li><a href="#tone3000">TONE3000 captures</a></li>
     <li><a href="#delay">Delay, tap and Twist</a></li>
     <li><a href="#looper">Looper</a></li>
@@ -256,6 +257,25 @@
     <dt>Output</dt><dd>The overall level. Tone Match leaves out any overall volume difference between the reference and your tone, so set the volume here.</dd>
   </dl>
   <p>The curves are saved with the project, your presets and A/B, and they move with the slot. <span class="ui">Clear</span> forgets the reference, your tone, or both. Right-click <span class="ui">My tone</span> to start and finish learning from a MIDI footswitch.</p>
+</section>
+
+<section id="pitch">
+  <h2>Harmonies, capo and whammy</h2>
+  <h3>Smart Harmony</h3>
+  <p>Adds one or two harmony voices that stay in key, like a dedicated harmony pedal. Set <span class="ui">Key</span> and <span class="ui">Scale</span> to the song, then pick <span class="ui">Voice 1</span> and <span class="ui">Voice 2</span> (a 3rd up, a 5th down, an octave...). Smart Harmony hears each note you play and moves each voice along the scale, so a 3rd above A in E major is C# (a major 3rd) and above C# it's E (a minor 3rd). While you play, the card shows the note it hears and the notes it adds.</p>
+  <ul>
+    <li>It follows single notes best: play the harmony line as a melody, not chords. Notes outside the key are moved to the nearest note of the scale.</li>
+    <li>In the pentatonic scales the voices move by the scale's own notes, so a "3rd" is the next note of the scale.</li>
+    <li><span class="ui">Dry</span> is your own note. <span class="ui">Humanize</span> gives each voice a slightly different timing and tuning, like a second player.</li>
+  </ul>
+  <h3>Capo / Whammy</h3>
+  <p>Shifts everything you play, chords included.</p>
+  <dl>
+    <dt>Capo / Tuning</dt><dd>A virtual capo (Shift +2 = capo at the 2nd fret) or down-tuning (-1 = Eb standard, -2 = D standard) without touching your strings.</dd>
+    <dt>Whammy</dt><dd>Pedal sweeps from your own pitch (heel) to Shift (toe). Right-click the <span class="ui">Pedal</span> knob and MIDI-learn an expression pedal, or automate it in your DAW. With the pedal at heel the sound is untouched.</dd>
+    <dt>Harmony</dt><dd>Your sound plus the shifted one at a fixed interval, like a classic octave or 5th harmonizer. <span class="ui">Dry</span> sets your own level (in this mode only).</dd>
+  </dl>
+  <p><span class="ui">Tracking</span> trades speed for smoothness: lower is quicker, higher is smoother on chords. <span class="ui">Tone</span> darkens the shifted sound.</p>
 </section>
 
 <section id="tone3000">

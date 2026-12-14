@@ -77,7 +77,7 @@ enum EffectType
     // Added in 2.9
     FxBassPre,
     // Added in 2.10
-    FxToneMatch, FxMicRoom,
+    FxToneMatch, FxMicRoom, FxHarmony, FxCapo,
     NumEffectTypes
 };
 
@@ -178,4 +178,6 @@ std::unique_ptr<Effect> createNamEffect();   // NamEffect.cpp
 std::unique_ptr<Effect> createLooper();      // Looper.cpp
 std::unique_ptr<Effect> createToneMatch();   // ToneMatch.cpp
 std::unique_ptr<Effect> createMicRoom();     // MicRoom.cpp
+std::unique_ptr<Effect> createHarmony();     // SmartPitch.cpp
+std::unique_ptr<Effect> createCapo();        // SmartPitch.cpp
 } // namespace oc

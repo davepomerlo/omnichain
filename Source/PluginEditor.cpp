@@ -536,6 +536,24 @@ void SlotCard::refresh()
         }
     }
 
+    if (t == oc::FxHarmony)
+    {
+        // what Smart Harmony hears and plays, in place of its description while you play
+        const float note = proc.engine.getSlotStatus (index, 0);
+        static const char* names[12] = { "C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B" };
+        auto nm = [] (int m) { return String (names[((m % 12) + 12) % 12]) + String (m / 12 - 1); };
+        String txt = oc::getInfo (t).blurb;
+        if (note > 0.0f)
+        {
+            const int m = (int) std::lround (note);
+            txt = oc_i18n::trf ("Hearing %1", { nm (m) });
+            for (int k = 0; k < 2; ++k)
+                if (oc::getInfo (t).params[2 + k].name != nullptr && knobs[2 + k].slider.getValue() > 0.001)
+                    txt << "   " << oc_i18n::trf ("Voice %1: %2", { String (k + 1), nm (m + (int) std::lround (proc.engine.getSlotStatus (index, 1 + k))) });
+        }
+        if (txt != blurb.getText()) blurb.setText (txt, dontSendNotification);
+    }
+
     // dim the free-running rate/time knob while tempo sync is active
     int syncIdx = -1;
     if (t == oc::FxDelay) syncIdx = 1; else if (t == oc::FxFlanger) syncIdx = 5; else if (t == oc::FxTremolo) syncIdx = 4;

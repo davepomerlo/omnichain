@@ -21,3 +21,5 @@
     { "Bass Preamp", -60.0 },
     { "Tone Match", -60.0 },
     { "Mic & Room", -60.0 },
+    { "Smart Harmony", -60.0 },
+    { "Capo / Whammy", -60.0 },

@@ -82,6 +82,9 @@ static const char* const kHeavyModes[] = { "Crunch", "Lead", "Modern", "Thrash",
 static const char* const kBoostModes[] = { "Clean Boost", "Mid Boost", "Treble Boost", "Fat Boost", "Warm Drive", "Mid Drive", "Crunch", "Hot Drive", "Stacked", "Bass Drive" };
 static const char* const kBassCabs[]   = { "Off", "8x10", "1x15", "4x10 + Horn" };
 static const char* const kMics[]       = { "Dynamic 57", "Dynamic 421", "Condenser 414", "Ribbon 121" };
+static const char* const kScaleNames[] = { "Major", "Minor", "Dorian", "Mixolydian", "Harmonic Minor", "Major Pentatonic", "Minor Pentatonic" };
+static const char* const kHarmVoices[] = { "Off", "Octave down", "6th down", "5th down", "4th down", "3rd down", "Unison", "3rd up", "4th up", "5th up", "6th up", "Octave up" };
+static const char* const kCapoModes[]  = { "Capo / Tuning", "Whammy", "Harmony" };
 static const char* const kMics2[]      = { "Off", "Dynamic 57", "Dynamic 421", "Condenser 414", "Ribbon 121" };
 static const char* const kGrainPitch[] = { "Unison", "Oct Up", "Oct Down", "Oct Random", "Fifths", "Detune" };
 
@@ -324,6 +327,12 @@ static const EffectInfo kInfos[NumEffectTypes] =
     { FxMicRoom, "Mic & Room", "MIC", CatDrive, 1.0f, "Virtual microphones on the cabinet: move them on the speaker, blend two, add a room mic. Put it after a cab.",
       { C ("Mic", kMics, 0), P ("Position", 0, 100, 25, Lin, "%"), P ("Distance", 1, 30, 3, Log, "cm"), C ("Mic 2", kMics2, 0),
         P ("Position 2", 0, 100, 60, Lin, "%"), P ("Blend", 0, 100, 50, Lin, "%"), P ("Room", 0, 100, 0, Lin, "%"), P ("Size", 0, 100, 40, Lin, "%") } },
+    { FxHarmony, "Smart Harmony", "HARMONY", CatPitch, 1.0f, "One or two harmonies that stay in key: set the key and scale, pick the intervals, and every note gets the right one.",
+      { C ("Key", kKeys, 4), C ("Scale", kScaleNames, 0), C ("Voice 1", kHarmVoices, 7), C ("Voice 2", kHarmVoices, 0),
+        P ("Voice 1 Level", 0, 100, 70, Lin, "%"), P ("Voice 2 Level", 0, 100, 60, Lin, "%"), P ("Dry", 0, 100, 100, Lin, "%"), P ("Humanize", 0, 100, 30, Lin, "%") } },
+    { FxCapo, "Capo / Whammy", "CAPO", CatPitch, 1.0f, "Shifts everything you play, chords too: a virtual capo or down-tuning, a whammy pedal (map Pedal to an expression pedal), or a harmony.",
+      { P ("Shift", -24, 24, -1, Int, "st"), P ("Fine", -50, 50, 0, Lin, "ct"), C ("Mode", kCapoModes, 0), P ("Pedal", 0, 100, 0, Lin, "%"),
+        P ("Dry", 0, 100, 50, Lin, "%"), P ("Tracking", 0, 100, 50, Lin, "%"), P ("Tone", 500, 20000, 20000, Log, "Hz") } },
 };
 
 const EffectInfo& getInfo (int type)
