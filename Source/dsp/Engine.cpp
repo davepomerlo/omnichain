@@ -63,12 +63,17 @@ void Engine::prepare (double sampleRate, int maxBlockSize)
     for (int i = 0; i < kNumSlots; ++i)
     {
         auto& s = slots[(size_t) i];
-        delete s.active; s.active = nullptr;
         delete s.ready.exchange (nullptr);
         const int t = wantedType (i);
-        auto e = build (i, t);
-        s.activeResVer.store (e->resVer);
-        s.active = e.release();
+        // a Looper keeps its loops when the host only re-prepares (same sample rate, e.g. a new buffer size)
+        if (s.active != nullptr && s.active->type == t && s.active->keepOnPrepare (sampleRate, maxBlock)) {}
+        else
+        {
+            delete s.active; s.active = nullptr;
+            auto e = build (i, t);
+            s.activeResVer.store (e->resVer);
+            s.active = e.release();
+        }
         s.activeType.store (t);
         s.fade = 1.0f;
         const bool b = refs[i].bypass && refs[i].bypass->load() > 0.5f;
@@ -157,6 +162,7 @@ void Engine::swapRuntime (Slot& a, Slot& b)
     std::swap (a.tailLive, b.tailLive); std::swap (a.tailQuiet, b.tailQuiet);
     const float m = a.meter.load(); a.meter.store (b.meter.load()); b.meter.store (m);
     for (int k = 0; k < 4; ++k) { const float t = a.status[k].load(); a.status[k].store (b.status[k].load()); b.status[k].store (t); }
+    for (int k = 0; k < kSlotStatusX; ++k) { const float t = a.statusX[k].load(); a.statusX[k].store (b.statusX[k].load()); b.statusX[k].store (t); }
 }
 
 void Engine::applyMove (int from, int to)
@@ -287,7 +293,12 @@ void Engine::processSlot (int si, float* L, float* R, int n, const Context& ctx)
         }
 
     Effect* fx = s.active;
-    if (fx == nullptr) return;
+    if (fx == nullptr)
+    {
+        s.cmdR.store (s.cmdW.load (std::memory_order_acquire), std::memory_order_release);   // nothing to act on them
+        if (auto* x = s.xfer.load (std::memory_order_acquire)) { x->state.store (3, std::memory_order_release); s.xfer.store (nullptr, std::memory_order_release); }
+        return;
+    }
     const bool match = s.activeType.load (std::memory_order_relaxed) == want
                     && s.activeResVer.load (std::memory_order_relaxed) == wantedResVer (si, want);
     const float fadeTgt = match ? 1.0f : 0.0f;
@@ -297,8 +308,24 @@ void Engine::processSlot (int si, float* L, float* R, int n, const Context& ctx)
     s.lvl.tgt = rf.level ? dbToGain (rf.level->load (std::memory_order_relaxed)) : 1.0f;
     s.kd.tgt = rf.killDry && rf.killDry->load (std::memory_order_relaxed) > 0.5f ? 1.0f : 0.0f;
 
-    if (const int c = s.cmd.exchange (0, std::memory_order_acq_rel)) fx->command (c);
+    if (fx->usesExt)
+    {
+        for (int k = 0; k < kSlotExt; ++k) s.extNow[k] = s.ext[k].load (std::memory_order_relaxed);
+        fx->ext = s.extNow;
+    }
+    for (int r = s.cmdR.load (std::memory_order_relaxed); r != s.cmdW.load (std::memory_order_acquire); r = (r + 1) & (kCmdQ - 1))
+    {
+        fx->command (s.cmdQ[r].load (std::memory_order_relaxed));
+        s.cmdR.store ((r + 1) & (kCmdQ - 1), std::memory_order_release);
+    }
+    if (auto* x = s.xfer.load (std::memory_order_acquire))
+    {
+        x->state.store (1, std::memory_order_relaxed);
+        if (const int r = fx->transfer (*x); r != 0) { x->state.store (r > 0 ? 2 : 3, std::memory_order_release); s.xfer.store (nullptr, std::memory_order_release); }
+    }
     for (int k = 0; k < 4; ++k) s.status[k].store (fx->status[k], std::memory_order_relaxed);
+    if (fx->statusX != nullptr)
+        for (int k = 0, nk = std::min (fx->statusXN, (int) kSlotStatusX); k < nk; ++k) s.statusX[k].store (fx->statusX[k], std::memory_order_relaxed);
     if (fx->type == FxNone) { s.fade = fadeTgt; s.byp = bypTgt; s.kd.reset (s.kd.tgt); s.meter.store (0.0f, std::memory_order_relaxed); return; }
 
     // trails: a wet-only effect keeps running on silence after bypass until its tail has died away.

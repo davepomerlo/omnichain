@@ -4,6 +4,7 @@
 static juce::PropertiesFile& globalSettings();
 #include "PluginEditor.h"
 #include "dsp/NamEffect.h"
+#include "I18n.h"
 
 using namespace juce;
 
@@ -164,15 +165,24 @@ void OmniChainProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& m
 
     oc::Context ctx;
     ctx.sampleRate = getSampleRate();
-    bool hostTempo = false;
+    bool hostTempo = false, hostPpq = false;
     if (auto* ph = getPlayHead())
         if (auto pos = ph->getPosition())
         {
             if (auto b = pos->getBpm()) { ctx.bpm = *b; hostTempo = true; }
-            if (auto p = pos->getPpqPosition()) ctx.ppq = *p;
+            if (auto p = pos->getPpqPosition()) { ctx.ppq = *p; hostPpq = true; }
+            if (auto ts = pos->getTimeSignature(); ts.hasValue() && ts->numerator > 0 && ts->denominator > 0)
+                ctx.beatsPerBar = jlimit (1.0, 32.0, ts->numerator * 4.0 / ts->denominator);
             ctx.playing = pos->getIsPlaying();
         }
     if (! hostTempo) ctx.bpm = jlimit (30.0, 300.0, (double) hostlessBpm.load());
+    // beat clock: the DAW's position while it plays, else our own (so the looper's quantize and the metronome agree)
+    const bool dawRolling = ctx.playing && hostPpq;
+    const bool metro = metronomeOn.load (std::memory_order_relaxed);
+    if (const double rs = beatResync.exchange (-1.0); rs >= 0.0) hostBeat = rs;
+    if (metro && ! metroWasOn && ! dawRolling) hostBeat = std::ceil (hostBeat / ctx.beatsPerBar - 1.0e-9) * ctx.beatsPerBar;   // count in from a bar line
+    ctx.beatPos = dawRolling ? ctx.ppq : hostBeat;
+    const double blockBeat = ctx.beatPos;
     hostHasTempo.store (hostTempo, std::memory_order_relaxed);
     {
         const int q = quality.load (std::memory_order_relaxed);
@@ -218,6 +228,7 @@ void OmniChainProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& m
             engine.process (L + done, R, m, ctx);
             for (int i = 0; i < m; ++i) L[done + i] = 0.5f * (L[done + i] + R[i]);
             ctx.ppq += double (m) * ctx.bpm / (60.0 * ctx.sampleRate);
+            ctx.beatPos += double (m) * ctx.bpm / (60.0 * ctx.sampleRate);
             done += m;
         }
     }
@@ -235,22 +246,29 @@ void OmniChainProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& m
             }
     }
 
-    if (tuning) { buffer.clear(); return; }    // mute while tuning
+    const double beatsPerSample = ctx.bpm / (60.0 * ctx.sampleRate);
+    hostBeat = dawRolling ? blockBeat + n * beatsPerSample : hostBeat + n * beatsPerSample;
+    if (tuning) { buffer.clear(); metroWasOn = metro; return; }    // mute while tuning
 
-    if (metronomeOn.load (std::memory_order_relaxed))
+    if (metro)
     {
-        const double spb = 60.0 / ctx.bpm * ctx.sampleRate;
         const float vol = metronomeVol.load() * 0.5f;
         const float decay = std::exp (-1.0f / (0.018f * (float) ctx.sampleRate));
+        const int bpb = jmax (1, roundToInt (ctx.beatsPerBar));
         for (int i = 0; i < n; ++i)
         {
-            metroPos += 1.0;
-            if (metroBeat < 0 || metroPos >= spb)
+            // a click on every beat of the beat clock, the first of each bar higher
+            const double b = blockBeat + i * beatsPerSample;
+            const int64 bi = (int64) std::floor (b + 1.0e-9);
+            if (bi != metroLastBeat)
             {
-                metroPos = metroBeat < 0 ? 0.0 : metroPos - spb;
-                metroBeat = (metroBeat + 1) % 4;
-                clickEnv = 1.0f; clickPhase = 0.0f; clickFreq = metroBeat == 0 ? 2000.0f : 1400.0f;
+                if (metroWasOn || b - (double) bi < 2.0 * beatsPerSample)
+                {
+                    clickEnv = 1.0f; clickPhase = 0.0f; clickFreq = ((bi % bpb) + bpb) % bpb == 0 ? 2000.0f : 1400.0f;
+                }
+                metroLastBeat = bi;
             }
+            metroWasOn = true;
             if (clickEnv > 1.0e-4f)
             {
                 clickPhase += clickFreq / (float) ctx.sampleRate;
@@ -260,7 +278,8 @@ void OmniChainProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& m
             }
         }
     }
-    else metroBeat = -1;
+    metroWasOn = metro;
+    if (! metro) metroLastBeat = std::numeric_limits<int64>::min();
 }
 
 String OmniChainProcessor::inputModeName (int mode)
@@ -304,6 +323,13 @@ void OmniChainProcessor::getStateInformation (MemoryBlock& destData)
     state.setProperty ("program", currentProgram, nullptr);
     state.setProperty ("quality", quality.load(), nullptr);
     state.setProperty ("inputMode", inputMode.load(), nullptr);
+    for (int sl = 0; sl < oc::kNumSlots; ++sl)
+    {
+        // Looper settings: "index=value" pairs for the ones not at their default
+        String o;
+        for (int k = 0; k < oc::loop::kNumOpts; ++k) if (loopOpts[sl][k] != 0.0f) o << k << '=' << String (loopOpts[sl][k], 3) << ' ';
+        if (o.isNotEmpty()) state.setProperty ("loop" + String (sl + 1), o.trim(), nullptr); else state.removeProperty ("loop" + String (sl + 1), nullptr);
+    }
     // the other A/B compare slot travels with the project (the active one is simply the current sound)
     for (int k = 0; k < 2; ++k)
         if (k != abActive && abSlots[k].isValid())
@@ -334,6 +360,7 @@ void OmniChainProcessor::setStateInformation (const void* data, int sizeInBytes)
             // projects from before v2.9 played both inputs in stereo; keep that in a DAW so their sound doesn't change.
             // The app is for playing a guitar, so it starts in mono there (the 2i2's input 2 hiss in the right ear).
             inputMode = jlimit (0, (int) NumInputModes - 1, (int) apvts.state.getProperty ("inputMode", isStandalone() ? (int) InMono1 : (int) InStereo));
+            loadLoopOpts (apvts.state);
             pushRoutingToEngine();
             pushModsToEngine();
             activeSnap = snapParamIndex();
@@ -865,6 +892,15 @@ void OmniChainProcessor::moveSlot (int from, int to)
         if (apvts.state.hasProperty ("rtLanes")) setRouting (r);
     }
     for (int s = 0; s < oc::kNumSlots; ++s) { setSlotPath (s, paths[s]); setSlotPathB (s, pathsB[s]); slotError[s] = errs[s]; }
+    {
+        // Looper settings travel with the slot, like its loops
+        std::vector<std::array<float, oc::loop::kNumOpts>> lo ((size_t) oc::kNumSlots);
+        for (int s = 0; s < oc::kNumSlots; ++s) std::copy (std::begin (loopOpts[s]), std::end (loopOpts[s]), lo[(size_t) s].begin());
+        const auto row = lo[(size_t) from];
+        lo.erase (lo.begin() + from); lo.insert (lo.begin() + to, row);
+        for (int s = 0; s < oc::kNumSlots; ++s) std::copy (lo[(size_t) s].begin(), lo[(size_t) s].end(), loopOpts[s]);
+        pushLoopOpts();
+    }
     for (int s = 0; s < oc::kNumSlots; ++s)
         for (int j = 0; j < kNumSlotParamIds; ++j) setParamValue (param (s, kSlotParamIds[j]), v[(size_t) s][(size_t) j]);
     // modulation targets follow their effect to its new place
@@ -886,6 +922,8 @@ void OmniChainProcessor::copySlot (int from, int to)
     setSlotPath (to, getSlotFile (from).getFullPathName());
     setSlotPathB (to, getSlotFileB (from).getFullPathName());
     slotError[to] = slotError[from];
+    std::copy (std::begin (loopOpts[from]), std::end (loopOpts[from]), loopOpts[to]);
+    pushLoopOpts();
     for (int j = 0; j < kNumSlotParamIds; ++j)
         setParamValue (param (to, kSlotParamIds[j]), param (from, kSlotParamIds[j])->getValue());
 }
@@ -1639,3 +1677,220 @@ Array<File> OmniChainProcessor::importDownloads (const Array<File>& files)
 }
 
 AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new OmniChainProcessor(); }
+
+// =====================================================================================
+// Looper (v2.9)
+float OmniChainProcessor::getLoopOpt (int slot, int k) const
+{
+    return isPositiveAndBelow (slot, oc::kNumSlots) && isPositiveAndBelow (k, (int) oc::loop::kNumOpts) ? loopOpts[slot][k] : 0.0f;
+}
+
+void OmniChainProcessor::setLoopOpt (int slot, int k, float v)
+{
+    if (! isPositiveAndBelow (slot, oc::kNumSlots) || ! isPositiveAndBelow (k, (int) oc::loop::kNumOpts)) return;
+    loopOpts[slot][k] = v;
+    engine.setSlotExt (slot, k, v);
+}
+
+void OmniChainProcessor::pushLoopOpts()
+{
+    for (int s = 0; s < oc::kNumSlots; ++s)
+        for (int k = 0; k < oc::loop::kNumOpts; ++k) engine.setSlotExt (s, k, loopOpts[s][k]);
+}
+
+void OmniChainProcessor::loadLoopOpts (const ValueTree& st)
+{
+    for (int s = 0; s < oc::kNumSlots; ++s)
+    {
+        std::fill (std::begin (loopOpts[s]), std::end (loopOpts[s]), 0.0f);
+        for (auto& kv : StringArray::fromTokens (st.getProperty ("loop" + String (s + 1)).toString(), " ", ""))
+        {
+            const int k = kv.upToFirstOccurrenceOf ("=", false, false).getIntValue();
+            if (kv.containsChar ('=') && isPositiveAndBelow (k, (int) oc::loop::kNumOpts))
+                loopOpts[s][k] = kv.fromFirstOccurrenceOf ("=", false, false).getFloatValue();
+        }
+    }
+    pushLoopOpts();
+}
+
+int OmniChainProcessor::findLooperSlot() const
+{
+    for (int s = 0; s < oc::kNumSlots; ++s) if (getSlotType (s) == oc::FxLooper) return s;
+    return -1;
+}
+
+void OmniChainProcessor::looperAction (int slot, const String& action)
+{
+    using namespace oc::loop;
+    if (getSlotType (slot) != oc::FxLooper) return;
+    const String act = action.upToFirstOccurrenceOf (".", false, false);
+    const int given = action.containsChar ('.') ? action.fromFirstOccurrenceOf (".", false, false).getIntValue() - 1 : -1;
+    const int tk = isPositiveAndBelow (given, (int) kTracks) ? given : -1;
+    const int t = tk >= 0 ? tk : jlimit (0, kTracks - 1, (int) engine.getSlotStatusX (slot, StSelected));
+    auto flip = [&] (int which) { setLoopOpt (slot, trackOpt (t, which), getLoopOpt (slot, trackOpt (t, which)) > 0.5f ? 0.0f : 1.0f); };
+    if (act == "reverse") { flip (TReverse); return; }
+    if (act == "mute")    { flip (TMute); return; }
+    if (act == "oneshot") { flip (TOneShot); return; }
+    if (act == "speed")   // normal -> half -> double -> normal
+    {
+        const int now = roundToInt (getLoopOpt (slot, trackOpt (t, TSpeed)));
+        setLoopOpt (slot, trackOpt (t, TSpeed), now == 0 ? -1.0f : (now == -1 ? 1.0f : 0.0f));
+        return;
+    }
+    static const std::map<String, int> codes {
+        { "main", CmdMain }, { "play", CmdPlayStop }, { "stop", CmdStop }, { "rec", CmdRec }, { "dub", CmdDub },
+        { "undo", CmdUndo }, { "redo", CmdRedo }, { "clear", CmdClear }, { "x2", CmdDouble }, { "half", CmdHalve },
+        { "retrig", CmdRetrigger }, { "select", CmdSelect }, { "next", CmdNext }, { "prev", CmdPrev },
+        { "stopall", CmdStopAll }, { "playall", CmdPlayAll }, { "toggleall", CmdAllToggle }, { "clearall", CmdClearAll } };
+    const auto it = codes.find (act);
+    if (it == codes.end()) return;
+    if (it->second == CmdSelect && tk < 0) return;
+    engine.sendCommand (slot, command (it->second, tk));
+}
+
+String OmniChainProcessor::describeLooperAction (const String& action)
+{
+    const String act = action.upToFirstOccurrenceOf (".", false, false);
+    const int tk = action.containsChar ('.') ? action.fromFirstOccurrenceOf (".", false, false).getIntValue() : 0;
+    static const std::map<String, String> names {
+        { "main", "record / play / overdub" }, { "play", "play / stop" }, { "stop", "stop" }, { "rec", "record" }, { "dub", "overdub" },
+        { "undo", "undo / redo" }, { "redo", "redo" }, { "clear", "clear" }, { "x2", "x2 (double the length)" }, { "half", "half the length" },
+        { "retrig", "back to the start" }, { "reverse", "reverse on / off" }, { "mute", "mute on / off" }, { "speed", "speed (1x, 1/2, 2x)" },
+        { "oneshot", "one-shot on / off" }, { "select", "select" }, { "next", "next track" }, { "prev", "previous track" },
+        { "stopall", "stop all tracks" }, { "playall", "play all tracks" }, { "toggleall", "play / stop all tracks" }, { "clearall", "clear all tracks" } };
+    const auto it = names.find (act);
+    const String n = it != names.end() ? it->second : act;
+    return tk > 0 ? "track " + String (tk) + " " + n : n;
+}
+
+File OmniChainProcessor::getLoopsFolder()
+{
+    return File::getSpecialLocation (File::userMusicDirectory).getChildFile ("OmniChain").getChildFile ("Loops");
+}
+
+bool OmniChainProcessor::exportLoopTrack (int slot, int track, const File& wav)
+{
+    using namespace oc::loop;
+    if (getSlotType (slot) != oc::FxLooper || ! isPositiveAndBelow (track, (int) kTracks)) return false;
+    const double sr = engine.getSampleRate();
+    const float secs = engine.getSlotStatusX (slot, trackStatus (track, TsLen));
+    if (sr <= 0.0 || secs <= 0.0f) return false;
+    LoopJob j;
+    j.x = std::make_unique<oc::AudioTransfer>();
+    j.x->track = track;
+    const size_t n = (size_t) std::ceil (secs * sr) + 64;
+    j.x->ch[0].resize (n); j.x->ch[1].resize (n);
+    j.slot = slot; j.file = wav; j.sampleRate = sr;
+    j.posted = engine.postTransfer (slot, j.x.get());
+    loopJobs.push_back (std::move (j));
+    return true;
+}
+
+int OmniChainProcessor::exportAllLoops (int slot, const File& folder)
+{
+    using namespace oc::loop;
+    folder.createDirectory();
+    const String stamp = Time::getCurrentTime().formatted ("%Y-%m-%d %H%M%S");
+    int n = 0;
+    for (int t = 0; t < kTracks; ++t)
+        if (engine.getSlotStatusX (slot, trackStatus (t, TsLen)) > 0.0f
+            && exportLoopTrack (slot, t, folder.getChildFile ("Loop " + stamp + " track " + String (t + 1) + ".wav"))) ++n;
+    return n;
+}
+
+bool OmniChainProcessor::importLoopTrack (int slot, int track, const File& audio, String& error)
+{
+    using namespace oc::loop;
+    if (getSlotType (slot) != oc::FxLooper || ! isPositiveAndBelow (track, (int) kTracks)) { error = "No Looper in this slot"; return false; }
+    const double sr = engine.getSampleRate();
+    std::unique_ptr<AudioFormatReader> rd (formats.createReaderFor (audio));
+    if (rd == nullptr || rd->sampleRate <= 0.0 || rd->lengthInSamples <= 0) { error = "Can't read this audio file"; return false; }
+    if (sr <= 0.0) { error = "The audio isn't running"; return false; }
+    const double maxSecs = jmax (1.0, (double) engine.getSlotStatusX (slot, StMemSeconds));
+    const int n = (int) jmin ((int64) (maxSecs * rd->sampleRate), rd->lengthInSamples);
+    AudioBuffer<float> buf (2, n);
+    rd->read (&buf, 0, n, 0, true, true);
+    if (rd->numChannels < 2) buf.copyFrom (1, 0, buf, 0, 0, n);
+    LoopJob j;
+    j.x = std::make_unique<oc::AudioTransfer>();
+    j.x->track = track; j.x->import = true;
+    const double ratio = rd->sampleRate / sr;
+    const int outN = std::abs (ratio - 1.0) < 1.0e-9 ? n : (int) std::floor ((n - 1) / ratio);
+    for (int c = 0; c < 2; ++c)
+    {
+        auto& v = j.x->ch[c];
+        v.resize ((size_t) jmax (1, outN));
+        if (outN == n) FloatVectorOperations::copy (v.data(), buf.getReadPointer (c), n);
+        else { LagrangeInterpolator li; li.process (ratio, buf.getReadPointer (c), v.data(), outN); }
+    }
+    j.slot = slot; j.file = audio; j.sampleRate = sr;
+    j.posted = engine.postTransfer (slot, j.x.get());
+    loopJobs.push_back (std::move (j));
+    return true;
+}
+
+void OmniChainProcessor::serviceLoopTransfers()
+{
+    for (auto it = loopJobs.begin(); it != loopJobs.end();)
+    {
+        auto& j = *it;
+        if (! j.posted) { j.posted = engine.postTransfer (j.slot, j.x.get()); ++it; continue; }
+        const int st = j.x->state.load (std::memory_order_acquire);
+        if (st < 2) { ++it; continue; }
+        const String name = j.file.getFileName();
+        if (j.x->import)
+            loopMessage = st == 2 ? oc_i18n::trf ("Loaded %1 into track %2", { name, String (j.x->track + 1) })
+                                  : oc_i18n::trf ("Couldn't load %1", { name });
+        else if (st == 2 && j.x->frames > 0)
+        {
+            bool ok = false;
+            j.file.getParentDirectory().createDirectory();
+            j.file.deleteFile();
+            if (auto os = j.file.createOutputStream())
+            {
+                WavAudioFormat wav;
+                std::unique_ptr<AudioFormatWriter> w (wav.createWriterFor (os.get(), j.sampleRate, 2, 24, {}, 0));
+                if (w != nullptr)
+                {
+                    os.release();
+                    const float* ch[2] = { j.x->ch[0].data(), j.x->ch[1].data() };
+                    ok = w->writeFromFloatArrays (ch, 2, j.x->frames);
+                }
+            }
+            loopMessage = ok ? oc_i18n::trf ("Saved track %1 as %2", { String (j.x->track + 1), name })
+                             : oc_i18n::trf ("Couldn't save %1", { name });
+            if (ok) lastLoopFile = j.file;
+        }
+        else loopMessage = oc_i18n::trf ("Track %1 has no loop to save", { String (j.x->track + 1) });
+        ++loopMessageSerial;
+        it = loopJobs.erase (it);
+    }
+}
+
+// Standalone app: the first loop recorded with no grid sets the tempo (the nearest that makes it whole bars), and
+// the beat clock starts its bar where the loop starts, so the metronome, delays and quantize all agree with it.
+void OmniChainProcessor::tempoFromLoops()
+{
+    using namespace oc::loop;
+    if (hostHasTempo.load (std::memory_order_relaxed)) return;
+    for (int s = 0; s < oc::kNumSlots; ++s)
+    {
+        if (getSlotType (s) != oc::FxLooper || loopOpts[s][OptTempo] < 0.5f) { tempoLoopLen[s] = 0.0f; continue; }
+        const int m = (int) engine.getSlotStatusX (s, StMaster);
+        if (! isPositiveAndBelow (m, (int) kTracks)) { tempoLoopLen[s] = 0.0f; continue; }
+        const int stt = (int) engine.getSlotStatusX (s, trackStatus (m, TsState));
+        const float len = engine.getSlotStatusX (s, trackStatus (m, TsLen));
+        if ((stt != Playing && stt != Overdubbing) || len < 0.5f || std::abs (len - tempoLoopLen[s]) < 1.0e-3f) continue;
+        tempoLoopLen[s] = len;
+        if (engine.getSlotStatusX (s, trackStatus (m, TsBeats)) > 0.0f) continue;   // already on the grid
+        const double bpb = jmax (1.0, (double) engine.getSlotStatusX (s, StBeatsPerBar));
+        double beats = 0.0;
+        for (int bars = 1; bars <= 64 && beats == 0.0; bars *= 2) { const double bpm = 60.0 * bars * bpb / len; if (bpm >= 70.0 && bpm < 140.0) beats = bars * bpb; }
+        for (int b = 1; b <= 256 && beats == 0.0; ++b) { const double bpm = 60.0 * b / len; if (bpm >= 70.0 && bpm < 140.0) beats = b; }
+        if (beats <= 0.0) continue;
+        hostlessBpm = (float) jlimit (30.0, 300.0, 60.0 * beats / len);
+        beatResync.store (engine.getSlotStatusX (s, trackStatus (m, TsPos)) * beats);
+        loopMessage = oc_i18n::trf ("Tempo set from the loop: %1 BPM", { String (hostlessBpm.load(), 1) });
+        ++loopMessageSerial;
+    }
+}

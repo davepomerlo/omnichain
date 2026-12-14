@@ -77,20 +77,72 @@ void showMidiMenu (OmniChainProcessor& proc, juce::Component* target, std::funct
 // right-click menu for an effect knob: modulation (Mod 1-4) and, in the standalone app, MIDI learn
 void enableKnobMenu (OmniChainProcessor& proc, std::function<void()>& hook, int slot, int knob);
 
-// Buttons, timer and progress bar for a Looper slot
+// The Looper on its slot card: the selected track's buttons, four small track bars (click to select) and Open
 class LooperPanel : public juce::Component, private juce::Timer
 {
 public:
     LooperPanel (OmniChainProcessor& p, int slotIndex);
     void paint (juce::Graphics&) override;
     void resized() override;
+    void mouseUp (const juce::MouseEvent&) override;
     void visibilityChanged() override { if (isVisible()) startTimerHz (20); else stopTimer(); }
 private:
     void timerCallback() override;
+    juce::Rectangle<int> trackBar (int t) const;
     OmniChainProcessor& proc;
     const int slot;
     RCButton mainBtn { "Record" }, playBtn { "Play" }, undoBtn { "Undo" }, clearBtn { "Clear" };
-    int state = -1; float len = 0, pos = 0; int flags = 0;
+    juce::TextButton openBtn { "Open" };
+    int state = -1, sel = -1, pending = 0; float len = 0, pos = 0; int flags = 0;
+    float tPos[oc::loop::kTracks] = {}; int tState[oc::loop::kTracks] = {};
+};
+
+// The full Looper: four tracks with their waveforms and every setting (opened from the slot card or "Looper")
+class LooperView : public juce::Component, public juce::FileDragAndDropTarget, private juce::Timer
+{
+public:
+    explicit LooperView (OmniChainProcessor& p);
+    ~LooperView() override;
+    void showFor (int slot);
+    int getSlot() const { return slot; }
+    void paint (juce::Graphics&) override;
+    void resized() override;
+    void mouseUp (const juce::MouseEvent&) override;
+    void visibilityChanged() override { if (isVisible()) { refreshSettings(); startTimerHz (20); } else stopTimer(); }
+    bool isInterestedInFileDrag (const juce::StringArray& files) override;
+    void filesDropped (const juce::StringArray& files, int x, int y) override;
+    void fileDragEnter (const juce::StringArray&, int, int y) override { dropLane = laneAt (y); repaint(); }
+    void fileDragMove (const juce::StringArray&, int, int y) override { if (laneAt (y) != dropLane) { dropLane = laneAt (y); repaint(); } }
+    void fileDragExit (const juce::StringArray&) override { dropLane = -1; repaint(); }
+    std::function<void()> onClose;
+    void saveTrack (int t);
+    void loadTrack (int t);
+
+    struct Lane
+    {
+        RCButton main { "Record" }, play { "Play" }, undo { "Undo" }, redo { "Redo" }, clear { "Clear" }, x2 { "x2" }, half { "1/2" },
+                 reverse { "Reverse" }, oneShot { "1-shot" }, mute { "Mute" }, save { "Save" }, load { "Load" };
+        juce::ComboBox speed;
+        juce::Slider level, pan;
+        juce::Rectangle<int> area, wave, info;
+    };
+private:
+    void timerCallback() override;
+    void refreshSettings();
+    int laneAt (int y) const;
+    bool valid() const;
+    OmniChainProcessor& proc;
+    int slot = -1, dropLane = -1, shownMsg = 0;
+    Lane lanes[oc::loop::kTracks];
+    RCButton playAll { "Play all" }, stopAll { "Stop all" }, clearAll { "Clear all" }, nextBtn { "Next track" };
+    juce::TextButton saveAll { "Save all" }, folderBtn { "Loops folder" }, closeBtn { "Close" }, addBtn { "Add a Looper" };
+    struct Setting { juce::Label label; juce::ComboBox box; int opt = 0; };
+    juce::OwnedArray<Setting> settings;
+    juce::Slider fade;
+    juce::Label fadeLabel, message, hint;
+    juce::Rectangle<int> header, memR;
+    std::unique_ptr<juce::FileChooser> chooser;
+    float st[oc::loop::kNumStatus] = {};
 };
 
 // A button that reports press and release (for momentary actions like the delay's Twist)
@@ -414,6 +466,12 @@ private:
     TunerOverlay tunerOverlay { proc };
     PresetBrowser browser { proc };
     LiveView live { proc };
+    LooperView looper { proc };
+    juce::TextButton looperBtn { "Looper" };
+public:
+    void showLooper (int slot);            // -1 = the first Looper in the chain (or offer to add one)
+    LooperView& getLooperView() { return looper; }
+private:
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (OmniChainPanel)
 };

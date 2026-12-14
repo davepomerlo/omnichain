@@ -1342,6 +1342,116 @@ int main (int argc, char** argv)
         snapshot (b, outDir + "/omnichain_v29_bass_preamp.png");
     }
 
+
+    // 26. v2.9: the four-track Looper (settings saved with the project, slot moves, MIDI actions, WAV save / load,
+    //     re-prepare keeps the loops, tempo from the first loop in the app, the Looper view)
+    {
+        using namespace oc::loop;
+        OmniChainProcessor q; q.setPlayConfigDetails (2, 2, sr, bs); q.prepareToPlay (sr, bs);
+        for (int sl = 0; sl < 8; ++sl) q.setSlotType (sl, oc::FxNone, true);
+        q.setSlotType (0, oc::FxOverdrive, true); q.setSlotType (1, oc::FxLooper, true);
+        q.engine.service(); bool fin = true; runAudio (q, 4, bs, 2, sr, fin); q.engine.service();
+        CHECK (q.findLooperSlot() == 1, "find the Looper");
+        q.setLoopOpt (1, OptQuant, 2.0f); q.setLoopOpt (1, trackOpt (1, TReverse), 1.0f); q.setLoopOpt (1, trackOpt (2, TLevel), -6.0f);
+        CHECK (std::abs (q.engine.getSlotExt (1, OptQuant) - 2.0f) < 1e-6f, "settings reach the engine");
+        q.setLoopOpt (1, OptQuant, 0.0f);
+        // record track 1 (selected) and track 2 through actions, as buttons and MIDI do
+        auto st = [&] (int t, int k) { return q.engine.getSlotStatusX (1, trackStatus (t, k)); };
+        q.looperAction (1, "main"); runAudio (q, 120, bs, 2, sr, fin);
+        q.looperAction (1, "main"); runAudio (q, 10, bs, 2, sr, fin);
+        std::printf ("looper track 1: state %d, %.2f s\n", (int) st (0, TsState), st (0, TsLen));
+        CHECK ((int) st (0, TsState) == Playing && st (0, TsLen) > 1.2f, "record a loop with the main action");
+        q.looperAction (1, "main.2"); runAudio (q, 4, bs, 2, sr, fin);
+        CHECK ((int) q.engine.getSlotStatusX (1, StSelected) == 1, "a track's own button selects it");
+        runAudio (q, 260, bs, 2, sr, fin); q.looperAction (1, "main.2"); runAudio (q, 260, bs, 2, sr, fin);
+        const float l1 = st (0, TsLen), l2 = st (1, TsLen);
+        std::printf ("looper track 2: state %d, %.3f s (track 1 %.3f s)\n", (int) st (1, TsState), l2, l1);
+        CHECK ((int) st (1, TsState) == Playing && l2 > 0.0f && std::abs (l2 / l1 - std::round (l2 / l1)) < 1.0e-3f, "track 2 is a whole multiple of track 1");
+        CHECK (q.describeMidiTarget ("s2.loop.main.2").contains ("track 2"), "MIDI target names the track");
+        // saved with the project, not with presets
+        MemoryBlock mb; q.getStateInformation (mb);
+        {
+            OmniChainProcessor r; r.setPlayConfigDetails (2, 2, sr, bs); r.prepareToPlay (sr, bs);
+            r.setStateInformation (mb.getData(), (int) mb.getSize());
+            CHECK (r.getLoopOpt (1, trackOpt (1, TReverse)) > 0.5f && std::abs (r.getLoopOpt (1, trackOpt (2, TLevel)) + 6.0f) < 1e-3f
+                   && r.engine.getSlotExt (1, trackOpt (1, TReverse)) > 0.5f, "looper settings come back with the project");
+        }
+        // the host prepares again at the same rate (FL Studio does on buffer changes): loops stay
+        q.prepareToPlay (sr, 256); runAudio (q, 4, 256, 2, sr, fin);
+        CHECK (std::abs (st (0, TsLen) - l1) < 1e-4f && (int) st (0, TsState) == Playing, "re-prepare keeps the loops");
+        q.prepareToPlay (sr, bs);
+        // save track 1 as a WAV, load it into track 4
+        const File wav = File::getSpecialLocation (File::tempDirectory).getChildFile ("oc looper test.wav");
+        wav.deleteFile();
+        CHECK (q.exportLoopTrack (1, 0, wav), "start saving a track");
+        for (int k = 0; k < 40 && q.loopTransfersPending(); ++k) { runAudio (q, 2, bs, 2, sr, fin); q.serviceLoopTransfers(); }
+        std::unique_ptr<AudioFormatReader> rd (WavAudioFormat().createReaderFor (wav.createInputStream().release(), true));
+        CHECK (rd != nullptr && std::abs ((double) rd->lengthInSamples / sr - l1) < 1e-3 && rd->numChannels == 2, "saved WAV has the loop's length");
+        std::printf ("%s\n", q.loopMessage.toRawUTF8());
+        rd.reset();
+        String err;
+        CHECK (q.importLoopTrack (1, 3, wav, err), "start loading a file into track 4");
+        for (int k = 0; k < 40 && q.loopTransfersPending(); ++k) { runAudio (q, 2, bs, 2, sr, fin); q.serviceLoopTransfers(); }
+        std::printf ("track 4 after loading: state %d, %.3f s (%s)\n", (int) st (3, TsState), st (3, TsLen), q.loopMessage.toRawUTF8());
+        CHECK ((int) st (3, TsState) == Stopped && std::abs (st (3, TsLen) - l1) < 1e-3f, "file loaded into track 4");
+        q.looperAction (1, "play.4"); runAudio (q, 10, bs, 2, sr, fin);
+        CHECK ((int) st (3, TsState) == Playing, "and it plays");
+        CHECK (! q.importLoopTrack (1, 2, File::getSpecialLocation (File::tempDirectory).getChildFile ("no such file.wav"), err) && err.isNotEmpty(), "a missing file is refused");
+        // moving the slot takes loops and settings along
+        q.moveSlot (1, 5); q.engine.service(); runAudio (q, 4, bs, 2, sr, fin);
+        CHECK (q.getSlotType (5) == oc::FxLooper && q.getLoopOpt (5, trackOpt (1, TReverse)) > 0.5f && q.engine.getSlotStatusX (5, trackStatus (0, TsLen)) > 1.0f,
+               "moving the Looper keeps its loops and settings");
+        q.moveSlot (5, 1); q.engine.service(); runAudio (q, 4, bs, 2, sr, fin);
+        // the Looper view, with loops on three tracks (English and Japanese), and the slot card
+        q.currentPresetName = "Looper"; q.markClean();
+        for (int lang = 0; lang < 2; ++lang)
+        {
+            if (lang == 1) oc_i18n::set (oc_i18n::Japanese);
+            std::unique_ptr<AudioProcessorEditor> ed (q.createEditor());
+            ed->setVisible (true);
+            OmniChainPanel* pn = nullptr;
+            for (int i = 0; i < ed->getNumChildComponents() && pn == nullptr; ++i) pn = dynamic_cast<OmniChainPanel*> (ed->getChildComponent (i));
+            CHECK (pn != nullptr, "panel");
+            if (pn == nullptr) break;
+            pn->showLooper (-1);
+            CHECK (pn->getLooperView().isVisible() && pn->getLooperView().getSlot() == 1, "Looper view opens on the Looper slot");
+            q.looperAction (1, "main.2"); runAudio (q, 20, bs, 2, sr, fin);   // overdub on track 2
+            for (int i = 0; i < 5; ++i) { runAudio (q, 6, bs, 2, sr, fin); MessageManager::getInstance()->runDispatchLoopUntil (40); }
+            {
+                auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
+                File f (outDir + (lang ? "/omnichain_v29_looper_ja.png" : "/omnichain_v29_looper.png")); f.deleteFile(); FileOutputStream os (f); PNGImageFormat().writeImageToStream (img, os);
+                std::printf ("wrote %s\n", f.getFullPathName().toRawUTF8());
+            }
+            q.looperAction (1, "main.2");
+            pn->getLooperView().setVisible (false);
+            for (int i = 0; i < 3; ++i) { runAudio (q, 6, bs, 2, sr, fin); MessageManager::getInstance()->runDispatchLoopUntil (40); }
+            if (lang == 0)
+            {
+                auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
+                File f (outDir + "/omnichain_v29_looper_card.png"); f.deleteFile(); FileOutputStream os (f); PNGImageFormat().writeImageToStream (img, os);
+            }
+            ed.reset();
+            if (lang == 1) oc_i18n::set (oc_i18n::English);
+        }
+        wav.deleteFile();
+        CHECK (fin, "looper audio stays finite");
+
+        // the app: the first loop sets the tempo, and the metronome counts in on the beat clock
+        AudioProcessor::setTypeOfNextNewPlugin (AudioProcessor::wrapperType_Standalone);
+        OmniChainProcessor a;
+        AudioProcessor::setTypeOfNextNewPlugin (AudioProcessor::wrapperType_Undefined);
+        a.setPlayConfigDetails (2, 2, sr, bs); a.prepareToPlay (sr, bs);
+        for (int sl = 0; sl < 8; ++sl) a.setSlotType (sl, sl == 0 ? oc::FxLooper : oc::FxNone, true);
+        a.engine.service(); runAudio (a, 4, bs, 2, sr, fin); a.engine.service();
+        a.setLoopOpt (0, OptTempo, 1.0f);
+        a.hostlessBpm = 100.0f;
+        a.looperAction (0, "main"); runAudio (a, (int) std::lround (2.4 * sr / bs), bs, 2, sr, fin);   // a 2.4 s loop: one bar at 100 BPM
+        a.looperAction (0, "main"); runAudio (a, 40, bs, 2, sr, fin);
+        for (int i = 0; i < 5; ++i) MessageManager::getInstance()->runDispatchLoopUntil (30);
+        std::printf ("tempo from a %.3f s loop: %.2f BPM\n", a.engine.getSlotStatusX (0, trackStatus (0, TsLen)), a.hostlessBpm.load());
+        CHECK (std::abs (a.hostlessBpm.load() - 60.0f * 4.0f / a.engine.getSlotStatusX (0, trackStatus (0, TsLen))) < 0.05f, "the first loop sets the app's tempo");
+    }
+
     std::printf ("\n%s (%d failures)\n", failures ? "FAILED" : "ALL HOST TESTS OK", failures);
     return failures ? 1 : 0;
 }

@@ -3,6 +3,8 @@
 #include "DspCommon.h"
 #include <string>
 #include <memory>
+#include <vector>
+#include <atomic>
 
 namespace oc
 {
@@ -14,6 +16,8 @@ struct Context
     double bpm = 120.0;
     double ppq = 0.0;          // quarter-note position at start of block
     bool playing = false;
+    double beatPos = 0.0;      // quarter notes: the DAW's position while it plays, else a free-running clock (looper quantize, metronome)
+    double beatsPerBar = 4.0;  // in quarter notes (6/8 = 3)
     int quality = 1;           // 0 Eco (half the usual oversampling), 1 High (usual), 2 Ultra (4x the usual)
 };
 // stages of oversampling for an effect whose usual rate is 2^base, at the given quality
@@ -117,6 +121,17 @@ struct Resource
     float cpuPct = 0.0f;         // NAM: measured share of one CPU core
 };
 
+// Audio copied in or out of an effect on the audio thread, a slice per block (Looper: save / load a track as a file).
+// The control thread owns it and frees it only once state is 2 (done) or 3 (failed).
+struct AudioTransfer
+{
+    int track = 0;
+    bool import = false;
+    std::vector<float> ch[2];       // export: sized by the caller (the most it will take); import: the audio
+    int frames = 0, done = 0;       // export: set by the effect
+    std::atomic<int> state { 0 };   // 0 waiting, 1 running, 2 done, 3 failed
+};
+
 struct IrResource final : Resource
 {
     std::vector<float> ch[2];    // ch[1] empty for mono IRs
@@ -144,6 +159,13 @@ public:
     virtual void prepare (double sampleRate, int maxBlockSize) { sr = sampleRate; maxBlock = maxBlockSize; }
     virtual void reset() {}
     virtual void command (int) {}     // momentary actions from the UI (looper buttons etc.), called on the audio thread
+    // Looper: settings that are not knobs (set per slot by the processor), and a larger read-out for its own view
+    const float* ext = nullptr;       // the slot's settings for this block (only when usesExt)
+    bool usesExt = false;
+    const float* statusX = nullptr; int statusXN = 0;
+    virtual int transfer (AudioTransfer&) { return -1; }   // 0 = more to do, 1 = done, -1 = failed
+    // asked when the engine is prepared again: true = keep this object (and what it holds) instead of building a new one
+    virtual bool keepOnPrepare (double /*newSampleRate*/, int /*newMaxBlock*/) { return false; }
     // v = real-valued parameters for this block (already mapped from normalised)
     virtual void process (float* L, float* R, int n, const float* v, const Context& ctx) = 0;
 };
@@ -151,4 +173,5 @@ public:
 std::unique_ptr<Effect> createEffect (int type);
 bool typeHasTails (int type);                // wet-only effect that can ring out after bypass (delays, reverbs)
 std::unique_ptr<Effect> createNamEffect();   // NamEffect.cpp
+std::unique_ptr<Effect> createLooper();      // Looper.cpp
 } // namespace oc

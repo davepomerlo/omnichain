@@ -1036,68 +1036,124 @@ void SlotCard::showMenu()
 LooperPanel::LooperPanel (OmniChainProcessor& p, int s) : proc (p), slot (s)
 {
     for (auto* b : { &mainBtn, &playBtn, &undoBtn, &clearBtn }) addAndMakeVisible (*b);
-    mainBtn.onClick  = [this] { proc.engine.sendCommand (slot, 8); };
-    playBtn.onClick  = [this] { proc.engine.sendCommand (slot, (state == 3 || state == 4) ? 2 : 3); };
-    undoBtn.onClick  = [this] { proc.engine.sendCommand (slot, 4); };
-    clearBtn.onClick = [this] { proc.engine.sendCommand (slot, 5); };
+    addAndMakeVisible (openBtn);
+    openBtn.getProperties().set ("small", true);
+    mainBtn.onClick  = [this] { proc.looperAction (slot, "main"); };
+    playBtn.onClick  = [this] { proc.looperAction (slot, "play"); };
+    undoBtn.onClick  = [this] { proc.looperAction (slot, "undo"); };
+    clearBtn.onClick = [this] { proc.looperAction (slot, "clear"); };
+    openBtn.onClick  = [this] { if (auto* pn = findParentComponentOfClass<OmniChainPanel>()) pn->showLooper (slot); };
     const String sl = "s" + String (slot + 1) + ".loop.";
     enableMidiLearn (proc, mainBtn.onRightClick, sl + "main");
     enableMidiLearn (proc, playBtn.onRightClick, sl + "play");
     enableMidiLearn (proc, undoBtn.onRightClick, sl + "undo");
     enableMidiLearn (proc, clearBtn.onRightClick, sl + "clear");
-    mainBtn.setTooltip ("Record, then close the loop, then overdub. A MIDI footswitch on the Footswitch knob does the same: double-tap stops, hold 1 s undoes.");
+    mainBtn.setTooltip ("Record, then close the loop, then overdub. A MIDI footswitch on the Footswitch knob does the same: double-tap stops all, hold 1 s undoes, hold 3 s clears.");
     undoBtn.setTooltip ("Undo the last overdub (press again to redo)");
     clearBtn.setTooltip ("Erase the loop");
+    openBtn.setTooltip ("The Looper: four tracks, waveforms, quantize, sync, fades, saving loops");
+}
+
+Rectangle<int> LooperPanel::trackBar (int t) const
+{
+    auto r = getLocalBounds().reduced (10, 0).withTrimmedTop (34).removeFromTop (12);
+    const int w = (r.getWidth() - 3 * 5) / oc::loop::kTracks;
+    return { r.getX() + t * (w + 5), r.getY(), w, r.getHeight() };
+}
+
+void LooperPanel::mouseUp (const MouseEvent& e)
+{
+    for (int t = 0; t < oc::loop::kTracks; ++t)
+        if (trackBar (t).expanded (0, 4).contains (e.getPosition())) { proc.looperAction (slot, "select." + String (t + 1)); return; }
 }
 
 void LooperPanel::timerCallback()
 {
-    const int st = (int) proc.engine.getSlotStatus (slot, 0);
-    const float ln = proc.engine.getSlotStatus (slot, 1), ps = proc.engine.getSlotStatus (slot, 2);
-    const int fl = (int) proc.engine.getSlotStatus (slot, 3);
-    if (st != state || fl != flags)
+    using namespace oc::loop;
+    const int sl = jlimit (0, kTracks - 1, (int) proc.engine.getSlotStatusX (slot, StSelected));
+    const int st = (int) proc.engine.getSlotStatusX (slot, trackStatus (sl, TsState));
+    const float ln = proc.engine.getSlotStatusX (slot, trackStatus (sl, TsLen)), ps = proc.engine.getSlotStatusX (slot, trackStatus (sl, TsPos));
+    const int un = (int) proc.engine.getSlotStatusX (slot, trackStatus (sl, TsUndo)), re = (int) proc.engine.getSlotStatusX (slot, trackStatus (sl, TsRedo));
+    const int pd = (int) proc.engine.getSlotStatusX (slot, trackStatus (sl, TsPending));
+    const int fl = (un > 0 || re > 0 ? 1 : 0) | (un == 0 && re > 0 ? 2 : 0) | ((int) proc.engine.getSlotStatusX (slot, trackStatus (sl, TsFlags)) << 2);
+    bool dirty = false;
+    for (int t = 0; t < kTracks; ++t)
     {
-        static const char* main[6] = { "Record", "Start now", "Close loop", "Overdub", "Stop dub", "Record new" };
-        state = st; flags = fl;
+        const int s2 = (int) proc.engine.getSlotStatusX (slot, trackStatus (t, TsState));
+        const float p2 = proc.engine.getSlotStatusX (slot, trackStatus (t, TsPos));
+        if (s2 != tState[t] || std::abs (p2 - tPos[t]) > 0.004f) { tState[t] = s2; tPos[t] = p2; dirty = true; }
+    }
+    if (st != state || fl != flags || sl != sel || pd != pending)
+    {
+        state = st; flags = fl; sel = sl; pending = pd;
+        static const char* main[6] = { "Record", "Start now", "Close loop", "Overdub", "Stop dub", "Play" };
         mainBtn.setButtonText (main[jlimit (0, 5, st)]);
-        if (st == 5) mainBtn.setButtonText ("Overdub");
-        mainBtn.setColour (TextButton::buttonColourId, st == 2 ? Colour (0xffb3262e) : (st == 4 ? Colour (0xffb36b1e) : (st == 1 ? Colour (0xff7a2a2a) : ocui::knobBody)));
-        playBtn.setButtonText ((st == 3 || st == 4) ? "Stop" : "Play");
-        playBtn.setEnabled (st >= 2);
+        if (st == Armed && pd == PendRec) mainBtn.setButtonText ("Cancel");
+        mainBtn.setColour (TextButton::buttonColourId, st == Recording ? Colour (0xffb3262e) : (st == Overdubbing ? Colour (0xffb36b1e) : (st == Armed ? Colour (0xff7a2a2a) : ocui::knobBody)));
+        playBtn.setButtonText ((st == Playing || st == Overdubbing) ? "Stop" : "Play");
+        playBtn.setEnabled (st >= Recording);
         undoBtn.setButtonText ((fl & 2) ? "Redo" : "Undo");
         undoBtn.setEnabled ((fl & 1) != 0);
-        clearBtn.setEnabled (st != 0);
+        clearBtn.setEnabled (st != Empty);
+        dirty = true;
     }
-    if (std::abs (ln - len) > 0.01f || std::abs (ps - pos) > 0.002f) { len = ln; pos = ps; repaint(); }
+    if (std::abs (ln - len) > 0.01f || std::abs (ps - pos) > 0.002f) { len = ln; pos = ps; dirty = true; }
+    if (dirty) repaint();
+}
+
+static Colour loopStateColour (int st)
+{
+    using namespace oc::loop;
+    return st == Recording ? Colour (0xffff5a5a) : st == Overdubbing ? Colour (0xffffa94d) : st == Playing ? Colour (0xff4fd1a0)
+         : st == Armed ? Colour (0xffd9534f) : st == Stopped ? Colour (0xff6c7a99) : ocui::textDim;
 }
 
 void LooperPanel::paint (Graphics& g)
 {
+    using namespace oc::loop;
     auto r = getLocalBounds().toFloat();
     g.setColour (ocui::bg0.withAlpha (0.6f));
     g.fillRoundedRectangle (r, 8.0f);
-    auto top = r.reduced (10, 6).removeFromTop (24);
+    auto top = r.reduced (10, 6).removeFromTop (22).withTrimmedRight (50);
     static const char* names[6] = { "Empty: press Record", "Waiting for your first note...", "Recording", "Playing", "Overdubbing", "Stopped" };
     const int st = jlimit (0, 5, state);
-    const Colour stc = st == 2 ? Colour (0xffff5a5a) : (st == 4 ? Colour (0xffffa94d) : (st == 3 ? Colour (0xff4fd1a0) : ocui::textDim));
-    if (st == 2 || st == 4) { g.setColour (stc); g.fillEllipse (top.getX(), top.getCentreY() - 5, 10, 10); }
+    String text = tr (names[st]);
+    if (st == Armed && pending == PendRec) text = tr ("Waiting for the beat...");
+    const Colour stc = loopStateColour (st);
+    g.setColour (ocui::textDim);
+    g.setFont (Font (12.0f, Font::bold));
+    const String tn = oc_i18n::trf ("Track %1", { String (jmax (0, sel) + 1) });
+    const float tw = (float) g.getCurrentFont().getStringWidth (tn) + 8.0f;
+    g.drawText (tn, top.removeFromLeft (tw), Justification::centredLeft);
+    if (st == Recording || st == Overdubbing) { g.setColour (stc); g.fillEllipse (top.getX(), top.getCentreY() - 4, 8, 8); top.removeFromLeft (12); }
     g.setColour (stc);
-    g.setFont (Font (15.0f, Font::bold));
-    g.drawText (names[st], top.withTrimmedLeft (st == 2 || st == 4 ? 16.0f : 0.0f), Justification::centredLeft);
+    g.setFont (Font (14.0f, Font::bold));
     if (len > 0.0f)
     {
         const int t10 = roundToInt (len * 10.0f);
+        const String tm = String (t10 / 600) + ":" + String ((t10 / 10) % 60).paddedLeft ('0', 2) + "." + String (t10 % 10);
         g.setColour (ocui::text);
-        g.drawText (String (t10 / 600) + ":" + String ((t10 / 10) % 60).paddedLeft ('0', 2) + "." + String (t10 % 10), top, Justification::centredRight);
+        g.drawText (tm, top, Justification::centredRight);
+        top.removeFromRight (56);
     }
-    auto bar = r.reduced (10, 0).withTrimmedTop (36).removeFromTop (8);
-    g.setColour (ocui::track); g.fillRoundedRectangle (bar, 4.0f);
-    if (st >= 2 && st <= 4) { g.setColour (stc); g.fillRoundedRectangle (bar.withWidth (bar.getWidth() * jlimit (0.0f, 1.0f, pos)), 4.0f); }
+    g.setColour (stc);
+    g.drawFittedText (text, top.toNearestInt(), Justification::centredLeft, 1, 0.7f);
+    for (int t = 0; t < kTracks; ++t)
+    {
+        const auto b = trackBar (t).toFloat();
+        g.setColour (ocui::track); g.fillRoundedRectangle (b, 3.0f);
+        const int ts = tState[t];
+        if (ts >= Recording && ts <= Overdubbing) { g.setColour (loopStateColour (ts)); g.fillRoundedRectangle (b.withWidth (jmax (3.0f, b.getWidth() * jlimit (0.0f, 1.0f, tPos[t]))), 3.0f); }
+        else if (ts == Stopped) { g.setColour (loopStateColour (ts).withAlpha (0.6f)); g.fillRoundedRectangle (b, 3.0f); }
+        else if (ts == Armed) { g.setColour (loopStateColour (ts).withAlpha (0.5f)); g.drawRoundedRectangle (b.reduced (0.5f), 3.0f, 1.0f); }
+        if (t == sel) { g.setColour (ocui::text); g.drawRoundedRectangle (b.expanded (1.5f), 4.0f, 1.5f); }
+    }
 }
 
 void LooperPanel::resized()
 {
-    auto r = getLocalBounds().reduced (8, 0).withTrimmedTop (52).removeFromTop (30);
+    openBtn.setBounds (getWidth() - 54, 6, 46, 20);
+    auto r = getLocalBounds().reduced (8, 0).withTrimmedTop (54).removeFromTop (30);
     mainBtn.setBounds (r.removeFromLeft (r.getWidth() * 38 / 100)); r.removeFromLeft (5);
     const int w = (r.getWidth() - 10) / 3;
     playBtn.setBounds (r.removeFromLeft (w)); r.removeFromLeft (5);
@@ -2391,8 +2447,12 @@ OmniChainPanel::OmniChainPanel (OmniChainProcessor& p) : proc (p)
     addChildComponent (tunerOverlay);
     addChildComponent (browser);
     addChildComponent (live);
+    addChildComponent (looper);
     live.onClose = [this] { live.setVisible (false); };
-    for (auto* b : { &modBtn, &liveBtn }) { b->getProperties().set ("small", true); addAndMakeVisible (*b); }
+    looper.onClose = [this] { looper.setVisible (false); };
+    for (auto* b : { &modBtn, &liveBtn, &looperBtn }) { b->getProperties().set ("small", true); addAndMakeVisible (*b); }
+    looperBtn.setTooltip ("The Looper: four tracks, waveforms, quantize, sync, fades, saving loops");
+    looperBtn.onClick = [this] { if (looper.isVisible()) looper.setVisible (false); else showLooper (-1); };
     modBtn.setTooltip ("Modulation: LFOs, an envelope follower, step sequences and random movement for any knob");
     liveBtn.setTooltip ("Live view: big tiles to switch effects, snapshots and presets on stage, with two knobs per effect");
     modBtn.onClick = [this]
@@ -2832,12 +2892,14 @@ void OmniChainPanel::resized()
     {
         auto bottom = area.removeFromBottom (26).reduced (16, 3);
         modBtn.setBounds (bottom.removeFromLeft (92).withTrimmedBottom (1)); bottom.removeFromLeft (6);
-        liveBtn.setBounds (bottom.removeFromLeft (80).withTrimmedBottom (1));
+        liveBtn.setBounds (bottom.removeFromLeft (80).withTrimmedBottom (1)); bottom.removeFromLeft (6);
+        looperBtn.setBounds (bottom.removeFromLeft (70).withTrimmedBottom (1));
     }
     area.reduce (16, 4);
     tunerOverlay.setBounds (area.reduced (60, 40));
     browser.setBounds (area.reduced (40, 10));
     live.setBounds (area);
+    looper.setBounds (area);
     const int gapX = 22, gapY = 26;
     const int cw = (area.getWidth() - 3 * gapX) / 4, ch = (area.getHeight() - gapY) / 2;
     for (int i = 0; i < oc::kNumSlots; ++i)
@@ -2881,4 +2943,12 @@ void OmniChainEditor::resized()
     panel->setBounds (0, 0, baseW, baseH);
     proc.setUiScale (sc);
     panel->showScale (sc);
+}
+
+void OmniChainPanel::showLooper (int slot)
+{
+    if (! isPositiveAndBelow (slot, oc::kNumSlots) || proc.getSlotType (slot) != oc::FxLooper) slot = proc.findLooperSlot();
+    looper.showFor (slot);
+    looper.setVisible (true);
+    looper.toFront (true);
 }
