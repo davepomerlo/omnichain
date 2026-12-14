@@ -5,6 +5,7 @@
 #include "dsp/Looper.h"
 #include "dsp/ToneMatch.h"
 #include "dsp/Practice.h"
+#include "dsp/Meters.h"
 #include "Presets.h"
 #include "Tone3000.h"
 
@@ -271,6 +272,12 @@ public:
     double getBackingSeconds() const { return backingRate > 0 ? backingPos.load() / backingRate : 0.0; }
     double getBackingLength() const { return backingLen; }
 
+    // Pro metering (v2.10): loudness of the output (what's recorded / sent to the DAW), the analyser's audio, CPU
+    std::atomic<float> lufsM { -100.0f }, lufsS { -100.0f }, lufsI { -100.0f }, truePeak { -100.0f }, lufsMax { -100.0f };
+    void resetLoudness() { loudReset = true; }
+    void copyScope (float* dest, int n) const { scope.copyLatest (dest, n); }
+    float getCpuLoad() const { return cpuLoad.load (std::memory_order_relaxed); }   // the whole plugin's share of real time
+
     juce::AudioProcessorValueTreeState apvts;
     oc::Engine engine;
     juce::String currentPresetName { "Init (empty chain)" };
@@ -358,6 +365,11 @@ private:
     struct Renderer;
     std::unique_ptr<Renderer> renderer;
     oc::practice::Drums drums;
+    oc::meter::Loudness loud;
+    oc::meter::Scope scope;
+    std::atomic<bool> loudReset { false };
+    std::atomic<float> cpuLoad { 0.0f };
+    double cpuNs = 0.0; int cpuN = 0;
     bool drumsWasOn = false;
     oc::practice::Stretcher stretcher;
     std::unique_ptr<juce::AudioBuffer<float>> backingBuf;

@@ -1,3 +1,4 @@
+#include <chrono>
 #include "PluginProcessor.h"
 #include <map>
 #include <mutex>
@@ -143,6 +144,7 @@ void OmniChainProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     monoScratch.assign ((size_t) jmax (samplesPerBlock, 4096), 0.0f);
     diScratch.setSize (2, jmax (2 * samplesPerBlock, 4096));
     drums.prepare (sampleRate);
+    loud.prepare (sampleRate);
     stretcher.prepare (sampleRate);
     if (hasBacking() && std::abs (backingRate - sampleRate) > 0.5) backingReload = true;   // re-read at the new rate
     setLatencySamples (0);
@@ -164,6 +166,18 @@ void OmniChainProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& m
         for (const auto meta : midi) midiMap.push (meta.getMessage(), now);   // acted on by the message thread
     }
     ScopedNoDenormals noDenormals;
+    const auto cpuStart = std::chrono::steady_clock::now();
+    struct CpuMeter
+    {
+        OmniChainProcessor& p; std::chrono::steady_clock::time_point t; int n;
+        ~CpuMeter()
+        {
+            p.cpuNs += (double) std::chrono::duration_cast<std::chrono::nanoseconds> (std::chrono::steady_clock::now() - t).count();
+            p.cpuN += n;
+            const double sr = p.getSampleRate();
+            if (sr > 0 && p.cpuN >= (int) (0.3 * sr)) { p.cpuLoad.store ((float) (p.cpuNs / (p.cpuN / sr * 1.0e9)), std::memory_order_relaxed); p.cpuNs = 0; p.cpuN = 0; }
+        }
+    } cpuMeter { *this, cpuStart, buffer.getNumSamples() };
     const int n = buffer.getNumSamples();
     const int numIn = getTotalNumInputChannels(), numOut = getTotalNumOutputChannels();
     for (int c = numIn; c < numOut; ++c) buffer.clear (c, 0, n);
@@ -272,6 +286,16 @@ void OmniChainProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& m
         }
     }
 
+    // meters: the chain's output
+    {
+        if (loudReset.exchange (false)) loud.reset();
+        const float* mL = buffer.getReadPointer (0); const float* mR = buffer.getReadPointer (numOut > 1 ? 1 : 0);
+        loud.process (mL, mR, n);
+        scope.push (mL, mR, n);
+        lufsM.store (loud.momentary(), std::memory_order_relaxed); lufsS.store (loud.shortTerm(), std::memory_order_relaxed);
+        lufsI.store (loud.integrated(), std::memory_order_relaxed); truePeak.store (loud.truePeakDb(), std::memory_order_relaxed);
+        lufsMax.store (loud.maxMomentary(), std::memory_order_relaxed);
+    }
     // recorder: the chain's output (before the metronome click)
     if (activeWriter.load (std::memory_order_acquire) != nullptr)
     {

@@ -91,6 +91,7 @@
     <li><a href="#live">Live view</a></li>
     <li><a href="#app">The app</a></li>
     <li><a href="#practice">Practice: drums and slow-down</a></li>
+    <li><a href="#meters">Meters: spectrum, loudness, input, CPU</a></li>
     <li><a href="#midi">MIDI footswitches</a></li>
     <li><a href="#quality">Sound quality and CPU</a></li>
     <li><a href="#language">Language</a></li>
@@ -458,6 +459,18 @@
     <li>Click the waveform to jump there. Drag across it to mark a section and loop it, or use <span class="ui">Set A</span> and <span class="ui">Set B</span> while it plays. <span class="ui">Loop A-B</span> turns the loop on and off (with no section marked, the whole song repeats).</li>
     <li>Right-click <span class="ui">Drums</span> or <span class="ui">Play</span> to start and stop them from a MIDI footswitch.</li>
   </ul>
+</section>
+
+<section id="meters">
+  <h2>Meters: spectrum, loudness, input, CPU</h2>
+  <p><span class="ui">Meters</span> (bottom left, in the app and in a DAW) opens four meters:</p>
+  <ul>
+    <li><span class="ui">Spectrum</span>: the output from 20 Hz to 20 kHz. It leans up 3 dB per octave, as most analysers do, so a full mix reads roughly flat. <span class="ui">Peak hold</span> keeps a line at the highest level each frequency has reached.</li>
+    <li><span class="ui">Loudness</span> to EBU R128 / ITU-R BS.1770: <em>Integrated</em> (the whole song since <span class="ui">Reset</span>, gated like the streaming services measure it), <em>Short-term</em> (3 s), <em>Momentary</em> (0.4 s), the loudest moment and the highest <em>true peak</em> (4x oversampled). Pick a <span class="ui">Target</span> (-14 LUFS for Spotify and YouTube, -16 for Apple Music, -23 for broadcast) and it tells you how far off you are. Keep true peaks below -1 dBTP.</li>
+    <li><span class="ui">Input level</span>: what goes into the first effect (after the Input knob), with a guide: aim for peaks between -12 and -6 dBFS when you play hard. Clips are counted until you press <span class="ui">Reset clips</span>.</li>
+    <li><span class="ui">CPU per slot</span>: how much of the audio thread each effect uses, and OmniChain's total. Useful for finding which capture or reverb to switch to Eco.</li>
+  </ul>
+  <p>The meters read OmniChain's output: what's recorded and what your DAW gets (not the metronome, drums or backing track).</p>
 </section>
 
 <section id="midi">

@@ -586,3 +586,34 @@ Back to the start (or to A while looping)	先頭へ戻ります (ループ中は
 Loop start: where the song is now	ループの開始: 曲の現在位置
 Loop end: where the song is now. Or drag across the waveform to mark a section.	ループの終了: 曲の現在位置。波形をドラッグして範囲を指定することもできます。
 Repeat the A-B section (the whole song if none is marked)	A-B区間を繰り返します (指定がなければ曲全体)
+Meters	メーター
+Meters: spectrum analyser, loudness (LUFS) and true peak, input level guide, CPU per slot	メーター: スペクトラムアナライザー、ラウドネス (LUFS) とトゥルーピーク、入力レベルガイド、スロットごとのCPU
+Peak hold	ピークホールド
+Reset clips	クリップをリセット
+Keep a line at the highest level each frequency has reached	各周波数の最大レベルを線で残します
+Start a new integrated loudness measurement (play the whole song after this)	統合ラウドネスの測定をやり直します (このあと曲全体を再生してください)
+The loudness your music should end up at, where it will be played	再生される場所に合わせた、目標のラウドネス
+Spectrum (output)	スペクトラム (出力)
+Loudness (output)	ラウドネス (出力)
+Integrated	統合
+Short-term (3 s)	ショートターム (3秒)
+Momentary (0.4 s)	モーメンタリー (0.4秒)
+Loudest moment	最大モーメンタリー
+True peak (highest)	トゥルーピーク (最大)
+Play the whole song to measure its loudness.	曲全体を再生するとラウドネスを測定できます。
+On target.	目標どおりです。
+%1 LU louder than the target: streaming services will turn it down.	目標より %1 LU 大きいです。配信サービスで音量が下げられます。
+%1 LU quieter than the target.	目標より %1 LU 小さいです。
+Peaks above -1 dBTP may distort after encoding.	-1 dBTPを超えるピークはエンコード後に歪むことがあります。
+Target	目標
+Input level (into the chain)	入力レベル (チェーンへの入力)
+Peak %1 dBFS	ピーク %1 dBFS
+Clipping (%1 times): turn your interface's gain down until this stays at 0.	クリップ (%1回): 0のままになるまでオーディオインターフェースのゲインを下げてください。
+No signal. Turn Input on in the app and check your interface's gain and cable.	信号がありません。アプリの「入力」をオンにし、インターフェースのゲインとケーブルを確認してください。
+Low: turn your interface's gain up. Aim for peaks between -12 and -6 dBFS when you play hard.	低すぎます: インターフェースのゲインを上げてください。強く弾いたときのピークが -12〜-6 dBFS になるのが目安です。
+Hot: close to clipping. Turn your interface's gain down a little.	高めです: クリップ寸前です。インターフェースのゲインを少し下げてください。
+Good level. Amps and NAM captures respond most like the real thing with peaks around -12 to -6 dBFS.	適正なレベルです。ピークが -12〜-6 dBFS 前後のとき、アンプやNAMキャプチャが最も実機らしく反応します。
+Measured after the Input knob, so it shows what the first effect gets.	INPUTノブの後で測るので、最初のエフェクトに入るレベルがわかります。
+CPU per slot	スロットごとのCPU
+OmniChain total: %1	OmniChain 合計: %1
+Reset	リセット

@@ -1783,6 +1783,64 @@ int main (int argc, char** argv)
         CHECK (! q.hasBacking() && fin, "practice audio stays finite");
     }
 
+    // 32. v2.10: pro metering (loudness of the output, input clips, CPU per slot, the Meters view)
+    {
+        OmniChainProcessor q; q.setPlayConfigDetails (2, 2, sr, bs); q.prepareToPlay (sr, bs);
+        for (int sl = 0; sl < 8; ++sl) q.setSlotType (sl, oc::FxNone, true);
+        q.engine.service();
+        bool fin = true;
+        auto sine = [&] (double secs, float amp)
+        {
+            AudioBuffer<float> b (2, bs); MidiBuffer m; static int64 t = 0;
+            for (int k = 0; k < (int) (secs * sr / bs); ++k)
+            {
+                for (int i = 0; i < bs; ++i, ++t) { const float v = amp * (float) std::sin (MathConstants<double>::twoPi * 1000.0 * (double) t / sr); b.setSample (0, i, v); b.setSample (1, i, v); }
+                q.processBlock (b, m);
+                if (! std::isfinite (b.getSample (0, 0))) fin = false;
+            }
+        };
+        runAudio (q, 8, bs, 2, sr, fin);
+        q.resetLoudness();
+        sine (4.0, std::pow (10.0f, -20.0f / 20.0f));
+        std::printf ("-20 dBFS sine through an empty chain: M %.2f  S %.2f  I %.2f LUFS, TP %.2f dBTP\n", q.lufsM.load(), q.lufsS.load(), q.lufsI.load(), q.truePeak.load());
+        CHECK (std::abs (q.lufsM.load() + 20.0f) < 0.2f && std::abs (q.lufsS.load() + 20.0f) < 0.2f && std::abs (q.lufsI.load() + 20.0f) < 0.2f
+               && std::abs (q.truePeak.load() + 20.0f) < 0.3f, "the output's loudness and true peak");
+        q.resetLoudness(); sine (0.05, 0.1f);
+        CHECK (q.lufsI.load() < -99.0f, "Reset starts a new measurement");
+        CHECK (q.engine.getInputClips() == 0, "no clips yet");
+        sine (0.2, 1.2f);
+        CHECK (q.engine.getInputClips() > 0, "an input that clips is counted");
+        q.engine.resetInputClips();
+        // CPU: busy slots show their share, empty ones none
+        q.setSlotType (0, oc::FxOverdrive, true); q.setSlotType (2, oc::FxReverb, true);
+        q.engine.service(); runAudio (q, 8, bs, 2, sr, fin); q.engine.service();
+        runAudio (q, (int) (1.0 * sr / bs), bs, 2, sr, fin);
+        std::printf ("CPU: overdrive %.3f %%, reverb %.3f %%, empty %.4f %%, OmniChain %.2f %%\n", q.engine.getSlotCpu (0) * 100, q.engine.getSlotCpu (2) * 100,
+                     q.engine.getSlotCpu (1) * 100, q.getCpuLoad() * 100);
+        CHECK (q.engine.getSlotCpu (0) > 0.0f && q.engine.getSlotCpu (2) > 0.0f && q.engine.getSlotCpu (1) < q.engine.getSlotCpu (2)
+               && q.getCpuLoad() > q.engine.getSlotCpu (2) && q.getCpuLoad() < 5.0f, "CPU per slot and in total");
+        q.currentPresetName = "Meters"; q.markClean(); q.resetLoudness();
+        for (int lang = 0; lang < 2; ++lang)
+        {
+            if (lang == 1) oc_i18n::set (oc_i18n::Japanese);
+            std::unique_ptr<AudioProcessorEditor> ed (q.createEditor());
+            ed->setVisible (true);
+            OmniChainPanel* pn = nullptr;
+            for (int i = 0; i < ed->getNumChildComponents() && pn == nullptr; ++i) pn = dynamic_cast<OmniChainPanel*> (ed->getChildComponent (i));
+            CHECK (pn != nullptr, "panel");
+            if (pn == nullptr) break;
+            pn->showMeters (true);
+            for (int i = 0; i < 12; ++i) { runAudio (q, 6, bs, 2, sr, fin); MessageManager::getInstance()->runDispatchLoopUntil (40); }
+            CHECK (pn->getMeterView().isVisible(), "the Meters view opens");
+            auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
+            File f (outDir + (lang ? "/omnichain_v210_meters_ja.png" : "/omnichain_v210_meters.png")); f.deleteFile(); FileOutputStream os (f); PNGImageFormat().writeImageToStream (img, os);
+            std::printf ("wrote %s\n", f.getFullPathName().toRawUTF8());
+            ed.reset();
+            if (lang == 1) oc_i18n::set (oc_i18n::English);
+        }
+        CHECK (fin, "metering audio stays finite");
+    }
+
     std::printf ("\n%s (%d failures)\n", failures ? "FAILED" : "ALL HOST TESTS OK", failures);
     return failures ? 1 : 0;
 }

@@ -225,6 +225,27 @@ private:
     bool dragged = false;
 };
 
+// Meters: spectrum analyser, loudness (LUFS, true peak) against a target, an input level guide and CPU per slot
+class MeterView : public juce::Component, private juce::Timer
+{
+public:
+    explicit MeterView (OmniChainProcessor& p);
+    void paint (juce::Graphics&) override;
+    void resized() override;
+    void visibilityChanged() override;
+    std::function<void()> onClose;
+    static constexpr int kPoints = 320;
+private:
+    void timerCallback() override;
+    OmniChainProcessor& proc;
+    juce::TextButton closeBtn { "Close" }, resetBtn { "Reset" }, clipReset { "Reset clips" }, holdBtn { "Peak hold" };
+    juce::ComboBox target;
+    juce::Rectangle<int> header, specR, loudR, inR, cpuR;
+    std::vector<float> scopeBuf = std::vector<float> (8192), fresh = std::vector<float> (kPoints), shown = std::vector<float> (kPoints, -120.0f),
+                       held = std::vector<float> (kPoints, -120.0f);
+    float inPk = 0.0f, inHold = 0.0f; double inHoldAt = 0.0;
+};
+
 // A button that reports press and release (for momentary actions like the delay's Twist)
 class HoldButton : public juce::TextButton
 {
@@ -553,11 +574,15 @@ private:
     LooperView looper { proc };
     juce::TextButton looperBtn { "Looper" };
     PracticeView practice { proc };
+    MeterView meters { proc };
+    juce::TextButton metersBtn { "Meters" };
     juce::TextButton practiceBtn { "Practice" };
 public:
     void showLooper (int slot);            // -1 = the first Looper in the chain (or offer to add one)
     LooperView& getLooperView() { return looper; }
     PracticeView& getPracticeView() { return practice; }
+    MeterView& getMeterView() { return meters; }
+    void showMeters (bool show) { meters.setVisible (show); if (show) meters.toFront (true); }
     void showPractice (bool show);
 private:
 

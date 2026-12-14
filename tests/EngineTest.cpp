@@ -5,6 +5,7 @@
 #include "../Source/dsp/Looper.h"
 #include "../Source/dsp/ToneMatch.h"
 #include "../Source/dsp/Practice.h"
+#include "../Source/dsp/Meters.h"
 #include <functional>
 #include <array>
 #include "json.hpp"
@@ -1015,6 +1016,68 @@ int main (int argc, char** argv)
             check (std::abs (d2 / sr - 1.6) < 0.15 && std::abs (freq (out, (int) (0.2 * sr), (int) (1.4 * sr)) - 196.0) < 3.0, "125% and -2 semitones together");
         }
         std::printf ("practice: %s\n", qf ? "FAILED" : "all OK");
+        failures += qf;
+    }
+
+    // ---------- 11. Pro metering: BS.1770 loudness (EBU Tech 3341 cases), true peak, the analyser ----------
+    {
+        using namespace oc::meter;
+        int qf = 0;
+        auto check = [&] (bool ok, const char* what) { std::printf ("  meters %-58s %s\n", what, ok ? "OK" : "<-- FAIL"); if (! ok) ++qf; };
+        for (const double sr : { 44100.0, 48000.0, 96000.0 })
+        {
+            Loudness ld; ld.prepare (sr);
+            // stereo 1 kHz sine at -23 dBFS reads -23 LUFS (Tech 3341 case 1)
+            std::vector<float> l ((size_t) (sr * 20)), r;
+            auto sine = [&] (double db, int from, int to) { const double a = std::pow (10.0, db / 20.0); for (int i = from; i < to; ++i) l[(size_t) i] = (float) (a * std::sin (2.0 * 3.14159265358979 * 1000.0 * i / sr)); };
+            sine (-23.0, 0, (int) (sr * 20)); r = l;
+            for (int i = 0; i < (int) l.size(); i += 512) ld.process (l.data() + i, r.data() + i, std::min (512, (int) l.size() - i));
+            std::printf ("  meters   %.0f Hz: -23 dBFS sine: M %.2f  S %.2f  I %.2f LUFS, TP %.2f dBTP\n", sr, ld.momentary(), ld.shortTerm(), ld.integrated(), ld.truePeakDb());
+            check (std::abs (ld.momentary() + 23.0f) < 0.1f && std::abs (ld.shortTerm() + 23.0f) < 0.1f && std::abs (ld.integrated() + 23.0f) < 0.1f,
+                   "a -23 dBFS stereo sine reads -23 LUFS");
+            // -72 / -36 / -23 / -36 / -72 dBFS for 10 / 10 / 60 / 10 / 10 s: the gates leave the quiet parts out (case 4: -23 +/- 0.1)
+            ld.reset();
+            l.assign ((size_t) (sr * 100), 0.0f);
+            sine (-72.0, 0, (int) (sr * 10)); sine (-36.0, (int) (sr * 10), (int) (sr * 20)); sine (-23.0, (int) (sr * 20), (int) (sr * 80));
+            sine (-36.0, (int) (sr * 80), (int) (sr * 90)); sine (-72.0, (int) (sr * 90), (int) (sr * 100)); r = l;
+            for (int i = 0; i < (int) l.size(); i += 480) ld.process (l.data() + i, r.data() + i, std::min (480, (int) l.size() - i));
+            std::printf ("  meters   gated: integrated %.2f LUFS\n", ld.integrated());
+            check (std::abs (ld.integrated() + 23.0f) < 0.1f, "gating: -72 / -36 / -23 / -36 / -72 reads -23 LUFS integrated");
+        }
+        {
+            // true peak: a sine at fs/4, 45 degrees off the samples: sample peak -3 dB, true peak 0 dB
+            const double sr = 48000.0;
+            Loudness ld; ld.prepare (sr);
+            std::vector<float> l (48000);
+            float sp = 0;
+            for (int i = 0; i < 48000; ++i) { l[(size_t) i] = (float) std::sin (3.14159265358979 * 0.5 * i + 3.14159265358979 * 0.25); sp = std::max (sp, std::abs (l[(size_t) i])); }
+            ld.process (l.data(), l.data(), 48000);
+            std::printf ("  meters   fs/4 sine: sample peak %.2f dB, true peak %.2f dBTP\n", 20 * std::log10 (sp), ld.truePeakDb());
+            check (std::abs (ld.truePeakDb()) < 0.4f && 20 * std::log10 (sp) < -2.9f, "true peak finds the peak between samples");
+        }
+        {
+            // the analyser: a 1 kHz sine at -6 dBFS reads -6 dB at 1 kHz, the rest far below
+            const double sr = 48000.0; const int n = 8192, pts = 240;
+            std::vector<float> x (n), out (pts);
+            for (int i = 0; i < n; ++i) x[(size_t) i] = (float) (0.5 * std::sin (2.0 * 3.14159265358979 * 1000.0 * i / sr));
+            spectrum (x.data(), n, sr, 20.0f, 20000.0f, out.data(), pts);
+            float pk = -200; int at = 0; float far = -200;
+            for (int p = 0; p < pts; ++p)
+            {
+                const double f = 20.0 * std::pow (1000.0, (p + 0.5) / pts);
+                if (out[(size_t) p] > pk) { pk = out[(size_t) p]; at = p; }
+                if (f < 500.0 || f > 2000.0) far = std::max (far, out[(size_t) p]);
+            }
+            const double fat = 20.0 * std::pow (1000.0, (at + 0.5) / pts);
+            std::printf ("  meters   analyser: peak %.2f dB at %.0f Hz, elsewhere below %.1f dB\n", pk, fat, far);
+            check (std::abs (pk + 6.02f) < 1.0f && std::abs (fat - 1000.0) < 40.0 && far < -60.0f, "the analyser shows a sine's level and frequency");
+            Scope sc; std::vector<float> a (1000), b (1000), got (600);
+            for (int i = 0; i < 1000; ++i) { a[(size_t) i] = (float) i; b[(size_t) i] = (float) i; }
+            for (int k = 0; k < 20; ++k) sc.push (a.data(), b.data(), 1000);
+            sc.copyLatest (got.data(), 600);
+            check (got[0] == 400.0f && got[599] == 999.0f, "the scope ring returns the newest audio in order");
+        }
+        std::printf ("meters: %s\n", qf ? "FAILED" : "all OK");
         failures += qf;
     }
 

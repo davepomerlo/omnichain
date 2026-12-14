@@ -1,4 +1,5 @@
 #include "Engine.h"
+#include <chrono>
 
 namespace oc
 {
@@ -440,6 +441,8 @@ void Engine::processChunk (float* L, float* R, int n, const Context& ctx)
         pk = std::max (pk, std::max (std::fabs (L[i]), std::fabs (R[i])));
     }
     if (pk > inPeak.load (std::memory_order_relaxed)) inPeak.store (pk, std::memory_order_relaxed);
+    if (pk > meterInPeak.load (std::memory_order_relaxed)) meterInPeak.store (pk, std::memory_order_relaxed);
+    if (pk >= 0.999f) inClips.fetch_add (1, std::memory_order_relaxed);
     runModulators (n, ctx);
 
     // serial chain, or: split into paths A and B for slots [split, merge), then merge back
@@ -448,6 +451,9 @@ void Engine::processChunk (float* L, float* R, int n, const Context& ctx)
     const bool par = sp >= 0 && mg > sp && mg <= kNumSlots;
     for (int si = 0; si < kNumSlots; ++si)
     {
+        const auto t0 = std::chrono::steady_clock::now();
+        struct CpuTimer { double& acc; std::chrono::steady_clock::time_point t; ~CpuTimer() { acc += (double) std::chrono::duration_cast<std::chrono::nanoseconds> (std::chrono::steady_clock::now() - t).count(); } }
+            cpuTimer { cpuNs[si], t0 };
         if (par && si == sp)
         {
             const float xo = rtXover.load (std::memory_order_relaxed);
@@ -508,5 +514,12 @@ void Engine::processChunk (float* L, float* R, int n, const Context& ctx)
         pk = std::max (pk, std::max (std::fabs (L[i]), std::fabs (R[i])));
     }
     if (pk > outPeak.load (std::memory_order_relaxed)) outPeak.store (pk, std::memory_order_relaxed);
+    cpuSamples += n;
+    if (cpuSamples >= (int) (0.3 * sr))
+    {
+        const double budgetNs = cpuSamples / sr * 1.0e9;
+        for (int si = 0; si < kNumSlots; ++si) { slotCpu[si].store ((float) (cpuNs[si] / budgetNs), std::memory_order_relaxed); cpuNs[si] = 0.0; }
+        cpuSamples = 0;
+    }
 }
 } // namespace oc
