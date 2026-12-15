@@ -119,6 +119,29 @@ private:
     juce::String message;
 };
 
+// Mic & Room on its slot card: the speaker from the side, with the mics you can drag (up / down = where on the
+// speaker, left / right = how far away)
+class MicPanel : public juce::Component, public juce::SettableTooltipClient, private juce::Timer
+{
+public:
+    MicPanel (OmniChainProcessor& p, int slotIndex);
+    void paint (juce::Graphics&) override;
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
+    void mouseUp (const juce::MouseEvent&) override;
+    void visibilityChanged() override { if (isVisible()) startTimerHz (15); else stopTimer(); }
+private:
+    void timerCallback() override;
+    float value (int k) const;
+    void setValue (int k, float real);
+    juce::Rectangle<float> stage() const;
+    juce::Point<float> micAt (float pos, float dist) const;
+    OmniChainProcessor& proc;
+    const int slot;
+    int dragging = -1;
+    float shown[8] = {};
+};
+
 // The full Looper: four tracks with their waveforms and every setting (opened from the slot card or "Looper")
 class LooperView : public juce::Component, public juce::FileDragAndDropTarget, private juce::Timer
 {
@@ -252,7 +275,7 @@ private:
     ocui::Knob knobs[oc::kParamsPerSlot];
     juce::Slider mix, level;
     juce::Label mixLabel, levelLabel, blurb, fileLabel;
-    std::unique_ptr<juce::Component> looperPanel, matchPanel, delayBar;
+    std::unique_ptr<juce::Component> looperPanel, matchPanel, micPanel, delayBar;
     juce::TextButton loadBtn { "Load" }, filePrev { "<" }, fileNext { ">" };
     std::unique_ptr<juce::FileChooser> chooser;
     juce::String shownFileText;

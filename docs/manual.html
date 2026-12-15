@@ -209,6 +209,14 @@
   </ul>
   <h3>Cab IR Loader</h3>
   <p>Loads a cabinet impulse response (<code>.wav</code>). When you load a bass cabinet IR (its name or folder says <em>bass</em>, <em>8x10</em>, <em>1x15</em> and so on), <span class="ui">Low Cut</span> moves from 70 Hz down to 35 Hz so the low notes keep their weight; loading a guitar IR afterwards puts it back. To blend two microphones or cabinets, choose <span class="ui">Load &gt; Blend a second IR (B)</span>. The <span class="ui">A / B</span> knob blends them, and <span class="ui">Align B</span> lines up the second IR's timing and polarity with the first so they add up instead of cancelling.</p>
+  <h3>Mic &amp; Room</h3>
+  <p>Virtual microphones in front of the cabinet. Put it after a Cab IR Loader, a NAM full-rig capture or Amp + Cab. The card shows the speaker from the side: <b>drag a mic up or down</b> to move it from the centre of the speaker (the brightest spot) to the edge of the cone (darker and warmer), and <b>left or right</b> to move it from 1 cm to 30 cm away. Close up adds bass (the proximity effect); further away the sound thins out a little and picks up a bounce off the floor. Double-click a mic to put it back.</p>
+  <dl>
+    <dt>Mic / Mic 2</dt><dd><em>Dynamic 57</em> (bright, forward mids), <em>Dynamic 421</em> (fuller, smoother top), <em>Condenser 414</em> (open and detailed), <em>Ribbon 121</em> (dark and smooth). Mic 2 is off until you pick one.</dd>
+    <dt>Blend</dt><dd>Mixes Mic 2 with Mic 1, like blending two close mics on a real cabinet.</dd>
+    <dt>Room / Size</dt><dd>A room mic: reflections and a short ambience from a small booth to a live room.</dd>
+  </dl>
+  <p>These are simulations made with filters, so they work with any cabinet. For real captured mic positions, load two IRs in the Cab IR Loader and blend them.</p>
   <div class="note">If the slot says <em>Needs the OmniChain Library</em>, OmniChain can't find the factory library. Open a NAM slot's <span class="ui">Load</span> menu and use the library items there to point at it or install it from the zip.</div>
 </section>
 

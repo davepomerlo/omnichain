@@ -521,3 +521,12 @@ Pick a song or recording whose guitar sound you want (WAV, AIFF, FLAC, Ogg or MP
 Play for about 12 seconds through a sound you like (another preset, an amp, a capture) and it becomes the reference. Press again to finish early.	好きな音 (別のプリセット、アンプ、キャプチャ) で約12秒弾くと、それがリファレンスになります。もう一度押すと早めに完了します。
 Play for about 12 seconds with your own sound, before Tone Match. Then the EQ makes it match the reference. Press again to finish early. Right-click for MIDI learn.	Tone Matchの前の自分の音で約12秒弾くと、EQがリファレンスに合わせます。もう一度押すと早めに完了。右クリックでMIDIラーン。
 Forget the reference, your tone, or both	リファレンス、自分の音、または両方を消去
+Virtual microphones on the cabinet: move them on the speaker, blend two, add a room mic. Put it after a cab.	キャビネットの仮想マイク。スピーカー上で動かし、2本をブレンドし、ルームマイクも追加。キャビの後ろに置きます。
+on the cap	センターキャップ
+cap edge	キャップの縁
+on the cone	コーン上
+cone edge	コーンの端
+, blend %1%	、ブレンド %1%
+Mic 2 is off	マイク2はオフ
+Room %1%	ルーム %1%
+Drag a mic: up and down moves it across the speaker (centre = brightest, edge = darkest), left and right moves it closer or further away. Double-click resets.	マイクをドラッグ: 上下でスピーカー上の位置 (中心ほど明るく、端ほど暗い)、左右で距離を変えます。ダブルクリックで元に戻ります。

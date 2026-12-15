@@ -81,6 +81,8 @@ static const char* const kOffOn[]      = { "Off", "On" };
 static const char* const kHeavyModes[] = { "Crunch", "Lead", "Modern", "Thrash", "Sludge", "Razor" };
 static const char* const kBoostModes[] = { "Clean Boost", "Mid Boost", "Treble Boost", "Fat Boost", "Warm Drive", "Mid Drive", "Crunch", "Hot Drive", "Stacked", "Bass Drive" };
 static const char* const kBassCabs[]   = { "Off", "8x10", "1x15", "4x10 + Horn" };
+static const char* const kMics[]       = { "Dynamic 57", "Dynamic 421", "Condenser 414", "Ribbon 121" };
+static const char* const kMics2[]      = { "Off", "Dynamic 57", "Dynamic 421", "Condenser 414", "Ribbon 121" };
 static const char* const kGrainPitch[] = { "Unison", "Oct Up", "Oct Down", "Oct Random", "Fifths", "Detune" };
 
 static const EffectInfo kInfos[NumEffectTypes] =
@@ -319,6 +321,9 @@ static const EffectInfo kInfos[NumEffectTypes] =
     { FxToneMatch, "Tone Match", "MATCH", CatFilter, 1.0f, "Makes your sound match a song or recording: load a reference, play for a few seconds, and a 30-band EQ does the rest.",
       { P ("Amount", 0, 100, 100, Lin, "%"), P ("Smooth", 0, 100, 40, Lin, "%"), P ("Low", 20, 500, 60, Log, "Hz"),
         P ("High", 2000, 20000, 12000, Log, "Hz"), P ("Max", 3, 24, 12, Lin, "dB"), P ("Output", -12, 12, 0, Lin, "dB") } },
+    { FxMicRoom, "Mic & Room", "MIC", CatDrive, 1.0f, "Virtual microphones on the cabinet: move them on the speaker, blend two, add a room mic. Put it after a cab.",
+      { C ("Mic", kMics, 0), P ("Position", 0, 100, 25, Lin, "%"), P ("Distance", 1, 30, 3, Log, "cm"), C ("Mic 2", kMics2, 0),
+        P ("Position 2", 0, 100, 60, Lin, "%"), P ("Blend", 0, 100, 50, Lin, "%"), P ("Room", 0, 100, 0, Lin, "%"), P ("Size", 0, 100, 40, Lin, "%") } },
 };
 
 const EffectInfo& getInfo (int type)

@@ -20,3 +20,4 @@
     { "Boost / Drive", -60.0 },
     { "Bass Preamp", -60.0 },
     { "Tone Match", -60.0 },
+    { "Mic & Room", -60.0 },

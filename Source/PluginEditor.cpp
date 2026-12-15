@@ -399,6 +399,8 @@ SlotCard::SlotCard (OmniChainProcessor& p, OmniChainPanel& e, int i) : proc (p),
     addChildComponent (*looperPanel);
     matchPanel = std::make_unique<ToneMatchPanel> (proc, index);
     addChildComponent (*matchPanel);
+    micPanel = std::make_unique<MicPanel> (proc, index);
+    addChildComponent (*micPanel);
     delayBar = std::make_unique<DelayBar> (proc, index);
     addChildComponent (*delayBar);
 
@@ -454,11 +456,12 @@ void SlotCard::rebuildForType (int type)
     shownFileText = "\x01";
     looperPanel->setVisible (type == oc::FxLooper);
     matchPanel->setVisible (type == oc::FxToneMatch);
+    micPanel->setVisible (type == oc::FxMicRoom);
     for (int k = 0; k < oc::kParamsPerSlot; ++k)
     {
         const auto& pi = info.params[k];
         auto& kn = knobs[k];
-        kn.setVisible (pi.name != nullptr && ! (type == oc::FxLooper && (k == 0 || k == 6)));
+        kn.setVisible (pi.name != nullptr && ! (type == oc::FxLooper && (k == 0 || k == 6)) && ! (type == oc::FxMicRoom && (k == 1 || k == 2 || k == 4)));
         if (pi.name == nullptr) continue;
         kn.name.setText (String (pi.name).toUpperCase(), dontSendNotification);
         kn.setAccent (accent);
@@ -596,6 +599,15 @@ void SlotCard::resized()
         const int order[6] = { 1, 2, 3, 4, 5, 7 };
         const int cw6 = r.getWidth() / 6;
         for (int j = 0; j < 6; ++j) knobs[order[j]].setBounds (r.getX() + j * cw6, r.getY() + 4, cw6, r.getHeight() - 4);
+        return;
+    }
+    if (shownType == oc::FxMicRoom)
+    {
+        // Mic & Room: drag the mics on the speaker (Position, Position 2, Distance); the other five knobs in a row
+        micPanel->setBounds (r.removeFromTop (92).reduced (0, 2));
+        const int order[5] = { 0, 3, 5, 6, 7 };
+        const int cw5 = r.getWidth() / 5;
+        for (int j = 0; j < 5; ++j) knobs[order[j]].setBounds (r.getX() + j * cw5, r.getY() + 4, cw5, r.getHeight() - 4);
         return;
     }
     if (shownType == oc::FxToneMatch)
@@ -1300,6 +1312,147 @@ void ToneMatchPanel::resized()
     learnRefBtn.setBounds (r.removeFromLeft (w)); r.removeFromLeft (5);
     mineBtn.setBounds (r.removeFromLeft (w)); r.removeFromLeft (5);
     clearBtn.setBounds (r);
+}
+
+// =====================================================================================
+MicPanel::MicPanel (OmniChainProcessor& p, int s) : proc (p), slot (s)
+{
+    setRepaintsOnMouseActivity (true);
+    setTooltip ("Drag a mic: up and down moves it across the speaker (centre = brightest, edge = darkest), left and right moves it closer or further away. Double-click resets.");
+}
+
+float MicPanel::value (int k) const
+{
+    const auto& pi = oc::getInfo (oc::FxMicRoom).params[k];
+    if (auto* prm = proc.param (slot, "p" + String (k + 1))) return oc::paramToReal (pi, prm->getValue());
+    return pi.def;
+}
+
+void MicPanel::setValue (int k, float real)
+{
+    const auto& pi = oc::getInfo (oc::FxMicRoom).params[k];
+    if (auto* prm = proc.param (slot, "p" + String (k + 1))) prm->setValueNotifyingHost (oc::paramToNorm (pi, jlimit (pi.min, pi.max, real)));
+}
+
+Rectangle<float> MicPanel::stage() const { return getLocalBounds().toFloat().reduced (8, 6).removeFromLeft ((float) getWidth() * 0.6f); }
+
+// the speaker's face is on the left of the stage; 1 cm .. 30 cm runs to the right (log), centre .. edge runs upwards
+Point<float> MicPanel::micAt (float pos, float dist) const
+{
+    const auto r = stage();
+    const float face = r.getX() + 22.0f, yc = r.getBottom() - 8.0f, rad = r.getHeight() - 14.0f;
+    const float dx = std::log (jlimit (1.0f, 30.0f, dist)) / std::log (30.0f);
+    return { face + 10.0f + dx * (r.getRight() - face - 22.0f), yc - jlimit (0.0f, 1.0f, pos) * rad };
+}
+
+void MicPanel::timerCallback()
+{
+    bool dirty = false;
+    for (int k = 0; k < 8; ++k) { const float v = value (k); if (v != shown[k]) { shown[k] = v; dirty = true; } }
+    if (dirty) repaint();
+}
+
+void MicPanel::paint (Graphics& g)
+{
+    auto r = getLocalBounds().toFloat();
+    g.setColour (ocui::bg0.withAlpha (0.6f));
+    g.fillRoundedRectangle (r, 8.0f);
+    const auto st = stage();
+    const float face = st.getX() + 22.0f, yc = st.getBottom() - 8.0f, rad = st.getHeight() - 14.0f;
+    // the speaker from the side, top half (its centre is at the bottom): baffle, cone and dust cap
+    {
+        Graphics::ScopedSaveState ss (g);
+        g.reduceClipRegion (Rectangle<float> (st.getX(), st.getY(), st.getWidth(), yc - st.getY() + 1.0f).toNearestInt());
+        Path cone;
+        cone.startNewSubPath (face - 3.0f, yc - rad);
+        cone.quadraticTo (face - 8.0f, yc - rad * 0.55f, face - 18.0f, yc - rad * 0.22f);
+        cone.lineTo (face - 18.0f, yc);
+        cone.lineTo (face - 3.0f, yc);
+        cone.closeSubPath();
+        g.setColour (ocui::track.brighter (0.15f)); g.fillPath (cone);
+        g.setColour (ocui::textDim.withAlpha (0.6f)); g.strokePath (cone, PathStrokeType (1.0f));
+        g.setColour (ocui::textDim.withAlpha (0.55f));
+        g.fillEllipse (face - 11.0f, yc - rad * 0.24f, 12.0f, rad * 0.48f);              // the dust cap's dome
+        g.setColour (ocui::track);
+        g.fillRect (face - 3.0f, yc - rad - 5.0f, 3.0f, rad + 6.0f);                   // the baffle
+    }
+    g.setColour (ocui::textDim.withAlpha (0.6f));
+    g.setFont (Font (9.5f));
+    g.drawText ("1 cm", Rectangle<float> (face + 2.0f, st.getBottom() - 2.0f, 40.0f, 10.0f), Justification::centredLeft);
+    g.drawText ("30 cm", Rectangle<float> (st.getRight() - 40.0f, st.getBottom() - 2.0f, 40.0f, 10.0f), Justification::centredRight);
+    // the mics: a capsule pointing at the speaker
+    const int m2 = (int) std::lround (shown[3]);
+    auto drawMic = [&] (float pos, Colour c, const String& label, bool hot)
+    {
+        const auto p = micAt (pos, shown[2]);
+        g.setColour (ocui::textDim.withAlpha (0.35f));
+        g.drawLine (face, p.y, p.x - 6.0f, p.y, 1.0f);
+        g.setColour (c.withAlpha (hot ? 1.0f : 0.85f));
+        g.fillRoundedRectangle (p.x - 6.0f, p.y - 4.0f, 24.0f, 8.0f, 4.0f);
+        g.setColour (c.brighter (0.4f)); g.fillEllipse (p.x - 7.0f, p.y - 5.0f, 10.0f, 10.0f);
+        g.setColour (ocui::bg0); g.setFont (Font (8.5f, Font::bold));
+        g.drawText (label, Rectangle<float> (p.x + 3.0f, p.y - 4.0f, 14.0f, 8.0f), Justification::centred);
+    };
+    const bool hover = isMouseOver();
+    if (m2 > 0) drawMic (shown[4] * 0.01f, Colour (0xff6c9bd2), "2", hover && dragging == 1);
+    drawMic (shown[0 + 1] * 0.01f, Colour (0xffffc94d), "1", hover && dragging == 0);
+    // what's where, in words
+    auto tx = r.reduced (8, 6).withTrimmedLeft ((float) getWidth() * 0.6f + 6.0f);
+    const auto& info = oc::getInfo (oc::FxMicRoom);
+    auto choice = [&] (int k) { const auto& pi = info.params[k]; const int i = jlimit (0, (int) pi.max, (int) std::lround (shown[k])); return String (pi.choices[i]); };
+    auto where = [&] (float pct) { return pct < 15.0f ? tr ("on the cap") : pct < 45.0f ? tr ("cap edge") : pct < 75.0f ? tr ("on the cone") : tr ("cone edge"); };
+    g.setFont (Font (11.0f, Font::bold));
+    g.setColour (Colour (0xffffc94d));
+    g.drawFittedText (choice (0), tx.removeFromTop (14).toNearestInt(), Justification::centredLeft, 1, 0.7f);
+    g.setColour (ocui::textDim); g.setFont (Font (10.5f));
+    g.drawFittedText (where (shown[1]) + ", " + String (shown[2], 1) + " cm", tx.removeFromTop (14).toNearestInt(), Justification::centredLeft, 1, 0.7f);
+    tx.removeFromTop (4);
+    if (m2 > 0)
+    {
+        g.setFont (Font (11.0f, Font::bold)); g.setColour (Colour (0xff6c9bd2));
+        g.drawFittedText (choice (3), tx.removeFromTop (14).toNearestInt(), Justification::centredLeft, 1, 0.7f);
+        g.setColour (ocui::textDim); g.setFont (Font (10.5f));
+        g.drawFittedText (where (shown[4]) + oc_i18n::trf (", blend %1%", { String (roundToInt (shown[5])) }), tx.removeFromTop (14).toNearestInt(), Justification::centredLeft, 1, 0.7f);
+    }
+    else { g.setColour (ocui::textDim.withAlpha (0.7f)); g.setFont (Font (10.5f)); g.drawFittedText (tr ("Mic 2 is off"), tx.removeFromTop (14).toNearestInt(), Justification::centredLeft, 1, 0.7f); }
+    if (shown[6] > 0.5f) { g.setColour (ocui::textDim); g.drawFittedText (oc_i18n::trf ("Room %1%", { String (roundToInt (shown[6])) }), tx.removeFromTop (14).toNearestInt(), Justification::centredLeft, 1, 0.7f); }
+}
+
+void MicPanel::mouseDown (const MouseEvent& e)
+{
+    dragging = -1;
+    const auto p1 = micAt (shown[1] * 0.01f, shown[2]), p2 = micAt (shown[4] * 0.01f, shown[2]);
+    const float d1 = e.position.getDistanceFrom (p1 + Point<float> (5, 0)), d2 = std::lround (shown[3]) > 0 ? e.position.getDistanceFrom (p2 + Point<float> (5, 0)) : 1.0e9f;
+    if (std::min (d1, d2) < 18.0f) dragging = d2 < d1 ? 1 : 0;
+    if (dragging < 0) return;
+    if (e.getNumberOfClicks() == 2)
+    {
+        const auto& info = oc::getInfo (oc::FxMicRoom);
+        setValue (dragging == 0 ? 1 : 4, info.params[dragging == 0 ? 1 : 4].def);
+        setValue (2, info.params[2].def);
+        dragging = -1;
+        return;
+    }
+    for (const char* id : { dragging == 0 ? "p2" : "p5", "p3" }) if (auto* prm = proc.param (slot, id)) prm->beginChangeGesture();
+}
+
+void MicPanel::mouseDrag (const MouseEvent& e)
+{
+    if (dragging < 0) return;
+    const auto st = stage();
+    const float face = st.getX() + 22.0f, yc = st.getBottom() - 8.0f, rad = st.getHeight() - 14.0f;
+    const float pos = jlimit (0.0f, 1.0f, (yc - e.position.y) / rad);
+    const float dx = jlimit (0.0f, 1.0f, (e.position.x - 5.0f - face - 10.0f) / (st.getRight() - face - 22.0f));
+    setValue (dragging == 0 ? 1 : 4, pos * 100.0f);
+    setValue (2, std::exp (dx * std::log (30.0f)));
+    timerCallback();
+}
+
+void MicPanel::mouseUp (const MouseEvent&)
+{
+    if (dragging >= 0)
+        for (const char* id : { dragging == 0 ? "p2" : "p5", "p3" }) if (auto* prm = proc.param (slot, id)) prm->endChangeGesture();
+    dragging = -1;
 }
 
 // =====================================================================================

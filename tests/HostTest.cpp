@@ -1535,6 +1535,35 @@ int main (int argc, char** argv)
         CHECK (fin, "tone match audio stays finite");
     }
 
+    // 28. v2.10: Mic & Room (the slot card's speaker with draggable mics; three knobs live in it)
+    {
+        OmniChainProcessor q; q.setPlayConfigDetails (2, 2, sr, bs); q.prepareToPlay (sr, bs);
+        for (int sl = 0; sl < 8; ++sl) q.setSlotType (sl, sl == 0 ? oc::FxCabIR : (sl == 1 ? oc::FxMicRoom : oc::FxNone), true);
+        q.engine.service(); bool fin = true; runAudio (q, 4, bs, 2, sr, fin); q.engine.service();
+        const auto& info = oc::getInfo (oc::FxMicRoom);
+        q.param (1, "p4")->setValueNotifyingHost (oc::paramToNorm (info.params[3], 4.0f));      // Mic 2: Ribbon 121
+        q.param (1, "p7")->setValueNotifyingHost (oc::paramToNorm (info.params[6], 30.0f));     // Room 30 %
+        runAudio (q, 40, bs, 2, sr, fin);
+        q.currentPresetName = "Mic & Room"; q.markClean();
+        for (int lang = 0; lang < 2; ++lang)
+        {
+            if (lang == 1) oc_i18n::set (oc_i18n::Japanese);
+            std::unique_ptr<AudioProcessorEditor> ed (q.createEditor());
+            ed->setVisible (true);
+            for (int i = 0; i < 4; ++i) { runAudio (q, 6, bs, 2, sr, fin); MessageManager::getInstance()->runDispatchLoopUntil (40); }
+            int panels = 0;
+            std::function<void (Component&)> find = [&] (Component& c) { if (dynamic_cast<MicPanel*> (&c) != nullptr && c.isVisible()) ++panels; for (auto* ch : c.getChildren()) find (*ch); };
+            find (*ed);
+            CHECK (panels == 1, "the Mic & Room card shows its speaker");
+            auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
+            File f (outDir + (lang ? "/omnichain_v210_mics_ja.png" : "/omnichain_v210_mics.png")); f.deleteFile(); FileOutputStream os (f); PNGImageFormat().writeImageToStream (img, os);
+            std::printf ("wrote %s\n", f.getFullPathName().toRawUTF8());
+            ed.reset();
+            if (lang == 1) oc_i18n::set (oc_i18n::English);
+        }
+        CHECK (fin, "mic & room audio stays finite");
+    }
+
     std::printf ("\n%s (%d failures)\n", failures ? "FAILED" : "ALL HOST TESTS OK", failures);
     return failures ? 1 : 0;
 }
