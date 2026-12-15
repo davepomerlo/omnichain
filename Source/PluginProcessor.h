@@ -75,6 +75,9 @@ public:
     // window size (saved with the project, and remembered as the default for new windows)
     float getUiScale();
     void setUiScale (float s);
+    // the window's shape (v2.10): its size at 100 %, at least the design size; the layout stretches to fill it
+    juce::Point<int> getUiLogicalSize (juce::Point<int> design);
+    void setUiLogicalSize (juce::Point<int> design, juce::Point<int> size);
 
     // ---- file-based slots (Cab IR / NAM) ----
     static bool isIrFile (const juce::File& f)  { return f.hasFileExtension ("wav;aif;aiff;flac"); }

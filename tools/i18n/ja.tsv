@@ -617,3 +617,11 @@ Measured after the Input knob, so it shows what the first effect gets.	INPUTノ�
 CPU per slot	スロットごとのCPU
 OmniChain total: %1	OmniChain 合計: %1
 Reset	リセット
+Stage	ステージ
+Stage view: huge preset and snapshot names, big buttons and the tuner, for playing live (Esc to leave)	ステージビュー: 大きなプリセット名とスナップショット名、大きなボタンとチューナーでライブ演奏向けの画面 (Escで戻る)
+Exit stage view	ステージビューを終了
+Snapshot %1	スナップショット %1
+Theme	テーマ
+Standard shape	標準の形
+Wide (16:9)	ワイド (16:9)
+Full width (21:9)	ウルトラワイド (21:9)

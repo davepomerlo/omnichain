@@ -18,25 +18,52 @@ static String tagLabel (const String& tag)
 // =====================================================================================
 namespace ocui
 {
-LookAndFeel::LookAndFeel()
+namespace
+{
+struct Theme { const char* name; uint32 c[8]; };
+const Theme kThemes[] = {
+    { "Graphite",      { 0xff111318, 0xff1a1d25, 0xff20242d, 0xff272c37, 0xff2b303b, 0xff3a404d, 0xffe6e9ef, 0xff8b93a5 } },
+    { "Midnight",      { 0xff0a0f1e, 0xff111a31, 0xff16203b, 0xff1d2a4a, 0xff243152, 0xff334166, 0xffe8edfa, 0xff8f9cc0 } },
+    { "Tweed",         { 0xff15100c, 0xff1f1812, 0xff2a2018, 0xff33271d, 0xff3b2f23, 0xff524333, 0xfff4e7d1, 0xffaa987f } },
+    { "High contrast", { 0xff000000, 0xff060606, 0xff141414, 0xff1e1e1e, 0xff2a2a2a, 0xff555555, 0xffffffff, 0xffd0d0d0 } },
+};
+int themeNow = 0;
+}
+
+StringArray themeNames() { StringArray a; for (const auto& t : kThemes) a.add (t.name); return a; }
+int currentTheme() { return themeNow; }
+int savedTheme() { return jlimit (0, (int) std::size (kThemes) - 1, OmniChainProcessor::getGlobalSetting ("theme").getIntValue()); }
+
+void setTheme (int t)
+{
+    themeNow = jlimit (0, (int) std::size (kThemes) - 1, t);
+    const auto& c = kThemes[themeNow].c;
+    bg0 = Colour (c[0]); bg1 = Colour (c[1]); card = Colour (c[2]); cardHi = Colour (c[3]);
+    knobBody = Colour (c[4]); track = Colour (c[5]); text = Colour (c[6]); textDim = Colour (c[7]);
+}
+
+LookAndFeel::LookAndFeel() { refreshColours(); }
+
+void LookAndFeel::refreshColours()
 {
     setColour (ComboBox::backgroundColourId, knobBody);
     setColour (ComboBox::textColourId, text);
     setColour (ComboBox::outlineColourId, Colours::transparentBlack);
     setColour (ComboBox::arrowColourId, textDim);
-    setColour (PopupMenu::backgroundColourId, Colour (0xff1d2129));
+    setColour (PopupMenu::backgroundColourId, bg1.interpolatedWith (card, 0.4f));
     setColour (PopupMenu::textColourId, text);
-    setColour (PopupMenu::headerTextColourId, Colour (0xff9aa6bd));
-    setColour (PopupMenu::highlightedBackgroundColourId, Colour (0xff3a4458));
+    setColour (PopupMenu::headerTextColourId, textDim.brighter (0.2f));
+    setColour (PopupMenu::highlightedBackgroundColourId, track.interpolatedWith (Colour (0xff4a5a80), 0.4f));
     setColour (PopupMenu::highlightedTextColourId, Colours::white);
     setColour (TextButton::buttonColourId, knobBody);
     setColour (TextButton::textColourOffId, text);
     setColour (TextButton::textColourOnId, text);
     setColour (Label::textColourId, text);
-    setColour (BubbleComponent::backgroundColourId, Colour (0xf0101216));
-    setColour (BubbleComponent::outlineColourId, Colour (0xff3a404d));
-    setColour (TooltipWindow::backgroundColourId, Colour (0xf0101216));
-    setColour (AlertWindow::backgroundColourId, Colour (0xff1d2129));
+    setColour (BubbleComponent::backgroundColourId, bg0.withAlpha (0.94f));
+    setColour (BubbleComponent::outlineColourId, track);
+    setColour (TooltipWindow::backgroundColourId, bg0.withAlpha (0.94f));
+    setColour (TooltipWindow::textColourId, text);
+    setColour (AlertWindow::backgroundColourId, bg1.interpolatedWith (card, 0.4f));
     setColour (AlertWindow::textColourId, text);
     setColour (TextEditor::backgroundColourId, knobBody);
     setColour (TextEditor::textColourId, text);
@@ -47,6 +74,8 @@ SharedLookAndFeel::SharedLookAndFeel()
     juce::LookAndFeel::setDefaultLookAndFeel (this);
     static bool first = true;                                   // the saved language once; after that, whatever is current
     oc_i18n::set (first ? oc_i18n::fromSetting (OmniChainProcessor::getGlobalSetting ("language")) : oc_i18n::current());
+    setTheme (first ? savedTheme() : currentTheme());
+    refreshColours();
     first = false;
 }
 
@@ -2787,7 +2816,21 @@ OmniChainPanel::OmniChainPanel (OmniChainProcessor& p) : proc (p)
     for (juce::TextButton* b : { (juce::TextButton*) &prevBtn, (juce::TextButton*) &nextBtn, &saveBtn, &loadBtn }) addAndMakeVisible (*b);
     for (int pct : { 75, 90, 100, 115, 125, 150, 175, 200 }) sizeBox.addItem ("Size " + String (pct) + "%", pct);
     sizeBox.setTooltip ("Window size (you can also drag the bottom-right corner)");
-    sizeBox.onChange = [this] { if (onScaleChosen && sizeBox.getSelectedId() > 0) onScaleChosen ((float) sizeBox.getSelectedId() / 100.0f); };
+    sizeBox.addSeparator();
+    sizeBox.addItem ("Standard shape", 1000);
+    sizeBox.addItem ("Wide (16:9)", 1001);
+    sizeBox.addItem ("Full width (21:9)", 1002);
+    sizeBox.onChange = [this]
+    {
+        const int id = sizeBox.getSelectedId();
+        if (id >= 1000)
+        {
+            const int h = getHeight() > 0 ? getHeight() : 790;
+            if (onShapeChosen) onShapeChosen (id == 1000 ? 0 : roundToInt (h * (id == 1001 ? 16.0 / 9.0 : 21.0 / 9.0)), id == 1000 ? 0 : h);
+            return;
+        }
+        if (onScaleChosen && id > 0) onScaleChosen ((float) id / 100.0f);
+    };
     addAndMakeVisible (sizeBox);
 
     const Colour gAcc (0xff7c9cff);
@@ -2816,6 +2859,13 @@ OmniChainPanel::OmniChainPanel (OmniChainProcessor& p) : proc (p)
     addChildComponent (looper);
     addChildComponent (practice);
     addChildComponent (meters);
+    addChildComponent (stage);
+    stage.onClose = [this] { showStage (false); };
+    stage.onPresetChanged = [this] { userTouched = true; };
+    stageBtn.getProperties().set ("small", true);
+    addAndMakeVisible (stageBtn);
+    stageBtn.setTooltip ("Stage view: huge preset and snapshot names, big buttons and the tuner, for playing live (Esc to leave)");
+    stageBtn.onClick = [this] { showStage (true); };
     meters.onClose = [this] { showMeters (false); };
     metersBtn.getProperties().set ("small", true);
     addAndMakeVisible (metersBtn);
@@ -2978,6 +3028,10 @@ void OmniChainPanel::showMoreMenu()
         lang.addItem (51, String::fromUTF8 ("\xe6\x97\xa5\xe6\x9c\xac\xe8\xaa\x9e (Japanese)"), true, curLang == "ja");
         lang.addItem (52, "Same as my computer", true, curLang == "auto");
         m.addSubMenu ("Language", lang);
+        PopupMenu th;
+        const auto names = ocui::themeNames();
+        for (int i = 0; i < names.size(); ++i) th.addItem (70 + i, names[i], true, ocui::currentTheme() == i);
+        m.addSubMenu ("Theme", th);
     }
     m.addItem (13, "User manual");
     m.addItem (14, "Community presets");
@@ -3043,6 +3097,12 @@ void OmniChainPanel::showMoreMenu()
                 if (safe->onLanguageChanged) safe->onLanguageChanged();
                 break;
             }
+            case 70: case 71: case 72: case 73:
+                OmniChainProcessor::setGlobalSetting ("theme", String (r - 70));
+                ocui::setTheme (r - 70);
+                safe->lnf.refreshColours();
+                if (safe->onLanguageChanged) safe->onLanguageChanged();     // rebuilds the window in the new colours
+                break;
             case 9: pr.setTrails (! pr.getTrails()); break;
             case 40: case 41: case 42: case 43: pr.quality = r - 40; break;
             case 60: case 61: case 62: case 63: pr.inputMode = r - 60; break;
@@ -3229,7 +3289,7 @@ void OmniChainPanel::paint (Graphics& g)
 
     g.setColour (ocui::textDim.withAlpha (0.8f));
     g.setFont (Font (11.5f));
-    const int hx = (practiceBtn.isVisible() ? practiceBtn.getRight() : metersBtn.getRight()) + 16;
+    const int hx = (practiceBtn.isVisible() ? practiceBtn.getRight() : stageBtn.getRight()) + 16;
     g.drawFittedText (tr ("Drag a slot header to reorder  |  right-click a header for patches / kill dry / tails, a knob for modulation  |  drop .nam / .wav / presets onto the window"),
                       hx, getHeight() - 22, getWidth() - 40 - hx, 16, Justification::centred, 1, 0.8f);
 }
@@ -3277,6 +3337,7 @@ void OmniChainPanel::resized()
         liveBtn.setBounds (bottom.removeFromLeft (80).withTrimmedBottom (1)); bottom.removeFromLeft (6);
         looperBtn.setBounds (bottom.removeFromLeft (70).withTrimmedBottom (1)); bottom.removeFromLeft (6);
         metersBtn.setBounds (bottom.removeFromLeft (70).withTrimmedBottom (1)); bottom.removeFromLeft (6);
+        stageBtn.setBounds (bottom.removeFromLeft (64).withTrimmedBottom (1)); bottom.removeFromLeft (6);
         practiceBtn.setBounds (bottom.removeFromLeft (78).withTrimmedBottom (1));
     }
     area.reduce (16, 4);
@@ -3286,6 +3347,7 @@ void OmniChainPanel::resized()
     looper.setBounds (area);
     practice.setBounds (area);
     meters.setBounds (area);
+    stage.setBounds (getLocalBounds());
     const int gapX = 22, gapY = 26;
     const int cw = (area.getWidth() - 3 * gapX) / 4, ch = (area.getHeight() - gapY) / 2;
     for (int i = 0; i < oc::kNumSlots; ++i)
@@ -3301,7 +3363,17 @@ void OmniChainEditor::buildPanel()
     panel = std::make_unique<OmniChainPanel> (proc);
     baseW = panel->getWidth(); baseH = panel->getHeight();
     addAndMakeVisible (*panel);
-    panel->onScaleChosen = [this] (float sc) { setSize (roundToInt (baseW * sc), roundToInt (baseH * sc)); };
+    panel->onScaleChosen = [this] (float sc)
+    {
+        const auto logical = proc.getUiLogicalSize ({ baseW, baseH });
+        setSize (roundToInt (logical.x * sc), roundToInt (logical.y * sc));
+    };
+    panel->onShapeChosen = [this] (int w, int h)       // a window shape at the current scale (w, h at 100 %; 0 = the design size)
+    {
+        const float sc = proc.getUiScale();
+        proc.setUiLogicalSize ({ baseW, baseH }, { w > 0 ? w : baseW, h > 0 ? h : baseH });
+        setSize (roundToInt ((w > 0 ? w : baseW) * sc), roundToInt ((h > 0 ? h : baseH) * sc));
+    };
     panel->onLanguageChanged = [this]
     {
         // rebuild after the menu callback has returned (it belongs to the old panel)
@@ -3313,21 +3385,25 @@ void OmniChainEditor::buildPanel()
 OmniChainEditor::OmniChainEditor (OmniChainProcessor& p) : AudioProcessorEditor (&p), proc (p)
 {
     buildPanel();
+    // any shape (v2.10): the layout stretches; the size menu / corner sets the scale of everything in it
     setResizable (true, true);
-    setResizeLimits (roundToInt (baseW * 0.6), roundToInt (baseH * 0.6), roundToInt (baseW * 2.5), roundToInt (baseH * 2.5));
-    getConstrainer()->setFixedAspectRatio ((double) baseW / (double) baseH);
+    setResizeLimits (roundToInt (baseW * 0.6), roundToInt (baseH * 0.6), baseW * 4, baseH * 4);
     const float sc = proc.getUiScale();
+    const auto logical = proc.getUiLogicalSize ({ baseW, baseH });
     ready = true;
-    setSize (roundToInt (baseW * sc), roundToInt (baseH * sc));
+    setSize (roundToInt (logical.x * sc), roundToInt (logical.y * sc));
 }
 
 void OmniChainEditor::resized()
 {
     if (! ready || getWidth() <= 0) return;      // ignore the zero-size calls made while the window is being built
-    const float sc = (float) getWidth() / (float) baseW;
+    // the scale fits the design size in the window; the other direction gets the extra room
+    const float sc = jmin ((float) getWidth() / (float) baseW, (float) getHeight() / (float) baseH);
+    const int lw = jmax (baseW, (int) std::floor (getWidth() / sc)), lh = jmax (baseH, (int) std::floor (getHeight() / sc));
     panel->setTransform (AffineTransform::scale (sc));
-    panel->setBounds (0, 0, baseW, baseH);
+    panel->setBounds (0, 0, lw, lh);
     proc.setUiScale (sc);
+    proc.setUiLogicalSize ({ baseW, baseH }, { lw, lh });
     panel->showScale (sc);
 }
 

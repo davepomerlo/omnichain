@@ -20,13 +20,19 @@ using RCButton = RightClickable<juce::TextButton>;
 
 namespace ocui
 {
-const juce::Colour bg0 { 0xff111318 }, bg1 { 0xff1a1d25 }, card { 0xff20242d }, cardHi { 0xff272c37 },
-                   knobBody { 0xff2b303b }, track { 0xff3a404d }, text { 0xffe6e9ef }, textDim { 0xff8b93a5 };
+// The theme's colours (v2.10: themes). Set by setTheme(); the window is rebuilt after a change.
+inline juce::Colour bg0 { 0xff111318 }, bg1 { 0xff1a1d25 }, card { 0xff20242d }, cardHi { 0xff272c37 },
+                    knobBody { 0xff2b303b }, track { 0xff3a404d }, text { 0xffe6e9ef }, textDim { 0xff8b93a5 };
+juce::StringArray themeNames();
+int currentTheme();
+void setTheme (int theme);                 // 0 Graphite, 1 Midnight, 2 Tweed, 3 High contrast
+int savedTheme();                          // from the app's settings
 
 class LookAndFeel : public juce::LookAndFeel_V4
 {
 public:
     LookAndFeel();
+    void refreshColours();                 // after setTheme()
     void drawRotarySlider (juce::Graphics&, int x, int y, int w, int h, float pos, float start, float end, juce::Slider&) override;
     void drawLinearSlider (juce::Graphics&, int x, int y, int w, int h, float pos, float minPos, float maxPos, juce::Slider::SliderStyle, juce::Slider&) override;
     void drawComboBox (juce::Graphics&, int w, int h, bool down, int bx, int by, int bw, int bh, juce::ComboBox&) override;
@@ -485,6 +491,28 @@ private:
     oc::TunerReading shown; float needle = 0.0f; int holdFrames = 0;
 };
 
+// Stage view (v2.10): the whole window for playing live. Huge preset and snapshot names readable from a few metres,
+// big preset arrows, snapshot and effect tiles, the tempo with Tap, and the tuner in the app. Esc leaves it.
+class StageView : public juce::Component, private juce::Timer
+{
+public:
+    explicit StageView (OmniChainProcessor& p);
+    void paint (juce::Graphics&) override;
+    void resized() override;
+    void mouseDown (const juce::MouseEvent&) override;
+    bool keyPressed (const juce::KeyPress&) override;
+    void visibilityChanged() override { if (isVisible()) { startTimerHz (20); grabKeyboardFocus(); } else stopTimer(); }
+    std::function<void()> onClose, onPresetChanged;
+private:
+    void timerCallback() override;
+    OmniChainProcessor& proc;
+    juce::Rectangle<int> exitR, prevR, nextR, nameR, snapNameR, snapTiles[8], slotTiles[oc::kNumSlots], tempoR, tapR, tunerR, tunerBtnR;
+    oc::YinTuner yin;
+    std::vector<float> scratch = std::vector<float> (4096, 0.0f);
+    oc::TunerReading tuned; float needle = 0.0f; int holdFrames = 0;
+    juce::String shownSig;
+};
+
 // Toolbar shown only in the standalone app: audio settings, input mute, tempo, metronome, tuner, recorder
 class StandaloneBar : public juce::Component, private juce::Timer
 {
@@ -527,6 +555,8 @@ private:
     bool isUserPreset() const { return proc.userPresetFile (proc.currentPresetName).existsAsFile(); }
 public:
     std::function<void (float)> onScaleChosen;
+    std::function<void (int, int)> onShapeChosen;
+    std::function<void()> onThemeChanged;
     std::function<void()> onLanguageChanged;          // the editor rebuilds the panel in the new language
     int getNewDownloadCount() const { return newDownloads.size(); }
     const juce::Array<juce::File>& getNewDownloads() const { return newDownloads; }
@@ -575,6 +605,8 @@ private:
     juce::TextButton looperBtn { "Looper" };
     PracticeView practice { proc };
     MeterView meters { proc };
+    StageView stage { proc };
+    juce::TextButton stageBtn { "Stage" };
     juce::TextButton metersBtn { "Meters" };
     juce::TextButton practiceBtn { "Practice" };
 public:
@@ -582,6 +614,8 @@ public:
     LooperView& getLooperView() { return looper; }
     PracticeView& getPracticeView() { return practice; }
     MeterView& getMeterView() { return meters; }
+    StageView& getStageView() { return stage; }
+    void showStage (bool show) { stage.setVisible (show); if (show) stage.toFront (true); }
     void showMeters (bool show) { meters.setVisible (show); if (show) meters.toFront (true); }
     void showPractice (bool show);
 private:

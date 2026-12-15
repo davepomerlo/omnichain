@@ -83,7 +83,7 @@ cp -r OmniChain.vst3 ~/.vst3/ && cp -r OmniChain.lv2 ~/.lv2/ && cp OmniChain.cla
 The standalone app (`OmniChain.exe` / `OmniChain.app` / `OmniChain`) lets you plug your guitar interface in and play with no DAW needed.
 Set the audio device under *Options → Audio/MIDI settings*.
 
-## New in 2.10: Tone Match, Mic & Room, reamping, smart pitch, practice tools, meters
+## New in 2.10: Tone Match, Mic & Room, reamping, smart pitch, practice tools, meters, stage view
 
 **Tone Match** (Filter & EQ) makes your sound match a record. Press **Song...** and pick a track (WAV, AIFF, FLAC, Ogg or MP3),
 or press **Reference** and play through any sound you like. Then press **My tone** and play for about 12 seconds. A 30-band
@@ -107,6 +107,10 @@ hear them, the recorder doesn't.
 
 **Meters** (bottom left): a spectrum analyser with peak hold, loudness to EBU R128 (integrated, short-term, momentary
 LUFS and true peak) against a target such as -14 LUFS for Spotify, an input level guide with a clip counter, and CPU per slot.
+
+**Any window shape and themes**: drag the corner to any shape (a wider window gives the slots more room) or pick *Wide
+(16:9)* / *Full width (21:9)* in the size menu. **More > Theme**: Graphite, Midnight, Tweed or High contrast.
+**Stage view** (bottom left): huge preset and snapshot names, big buttons, effect tiles, tempo and the tuner, for playing live.
 
 ## New in 2.9: a four-track Looper
 
@@ -503,7 +507,7 @@ expression pedal. Any other knob can be linked the same way, for example Freeze 
 | New in 2.3 | Typed knob values, typed delay time / tempo, offline-first TONE3000 downloads inbox |
 | New in 2.4 | MIDI learn for footswitches and expression pedals in the standalone app and in Logic / MainStage (OmniChain MIDI) |
 | New in 2.9 | **Bass Preamp**, crossover split in parallel routing, bass cabinets in Amp + Cab, tuner and Guitar Synth down to low B |
-| New in 2.10 | **Tone Match** (match a song or any sound: 30-band EQ learned from a reference and your playing), **Mic & Room** (two draggable virtual mics and a room mic), DI recording and reamping in the app, **Smart Harmony** (in-key harmonies), **Capo / Whammy**, practice tools in the app (drum machine, slow-down / key change with A-B loop), **Meters** (spectrum, LUFS / true peak, input guide, CPU per slot) |
+| New in 2.10 | **Tone Match** (match a song or any sound: 30-band EQ learned from a reference and your playing), **Mic & Room** (two draggable virtual mics and a room mic), DI recording and reamping in the app, **Smart Harmony** (in-key harmonies), **Capo / Whammy**, practice tools in the app (drum machine, slow-down / key change with A-B loop), **Meters** (spectrum, LUFS / true peak, input guide, CPU per slot), any window shape, themes, **Stage view** |
 | Loaders | **NAM Capture** (Neural Amp Modeler `.nam`), **Cab IR Loader** (`.wav/.aif/.flac`, zero-latency partitioned convolution) |
 
 ### About "zero latency"
