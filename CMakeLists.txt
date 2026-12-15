@@ -70,6 +70,7 @@ set(OMNICHAIN_SOURCES
     Source/PluginEditor.cpp
     Source/LooperView.cpp
     Source/PracticeView.cpp
+    Source/MeterView.cpp
     Source/Presets.cpp
     Source/dsp/EffectInfo.cpp
     Source/dsp/Effects.cpp
@@ -82,7 +83,8 @@ set(OMNICHAIN_SOURCES
     Source/dsp/ToneMatch.cpp
     Source/dsp/MicRoom.cpp
     Source/dsp/SmartPitch.cpp
-    Source/dsp/Practice.cpp)
+    Source/dsp/Practice.cpp
+    Source/dsp/Meters.cpp)
 
 # Optional "Pick a tone on TONE3000" in NAM / IR slots. It needs a TONE3000 *publishable* key (t3k_pub_..., made in
 # tone3000.com > Settings > API). Publishable keys are meant to ship inside apps; never put a secret key (t3k_cs_...)
@@ -175,8 +177,8 @@ if(OMNICHAIN_TESTS)
     juce_add_console_app(OmniChainHostTest PRODUCT_NAME "OmniChainHostTest")
     juce_generate_juce_header(OmniChainHostTest)
     target_sources(OmniChainHostTest PRIVATE tests/HostTest.cpp
-        Source/PluginProcessor.cpp Source/PluginEditor.cpp Source/LooperView.cpp Source/PracticeView.cpp Source/Presets.cpp Source/MidiMap.cpp Source/I18n.cpp Source/Tone3000.cpp
-        Source/dsp/EffectInfo.cpp Source/dsp/Effects.cpp Source/dsp/NamEffect.cpp Source/dsp/Engine.cpp Source/dsp/Looper.cpp Source/dsp/ToneMatch.cpp Source/dsp/MicRoom.cpp Source/dsp/SmartPitch.cpp Source/dsp/Practice.cpp)
+        Source/PluginProcessor.cpp Source/PluginEditor.cpp Source/LooperView.cpp Source/PracticeView.cpp Source/MeterView.cpp Source/Presets.cpp Source/MidiMap.cpp Source/I18n.cpp Source/Tone3000.cpp
+        Source/dsp/EffectInfo.cpp Source/dsp/Effects.cpp Source/dsp/NamEffect.cpp Source/dsp/Engine.cpp Source/dsp/Looper.cpp Source/dsp/ToneMatch.cpp Source/dsp/MicRoom.cpp Source/dsp/SmartPitch.cpp Source/dsp/Practice.cpp Source/dsp/Meters.cpp)
     target_compile_definitions(OmniChainHostTest PRIVATE JucePlugin_Name="OmniChain"
         JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_ALSA=0 JUCE_JACK=0 JUCE_MODAL_LOOPS_PERMITTED=1 JUCE_DISPLAY_SPLASH_SCREEN=0 JUCE_USE_MP3AUDIOFORMAT=1)
     target_link_libraries(OmniChainHostTest PRIVATE juce::juce_audio_utils juce::juce_cryptography nam_core juce::juce_recommended_config_flags)

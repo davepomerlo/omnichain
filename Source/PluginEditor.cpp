@@ -2815,6 +2815,12 @@ OmniChainPanel::OmniChainPanel (OmniChainProcessor& p) : proc (p)
     addChildComponent (live);
     addChildComponent (looper);
     addChildComponent (practice);
+    addChildComponent (meters);
+    meters.onClose = [this] { showMeters (false); };
+    metersBtn.getProperties().set ("small", true);
+    addAndMakeVisible (metersBtn);
+    metersBtn.setTooltip ("Meters: spectrum analyser, loudness (LUFS) and true peak, input level guide, CPU per slot");
+    metersBtn.onClick = [this] { showMeters (! meters.isVisible()); };
     practice.onClose = [this] { showPractice (false); };
     if (proc.isStandalone())
     {
@@ -3223,7 +3229,7 @@ void OmniChainPanel::paint (Graphics& g)
 
     g.setColour (ocui::textDim.withAlpha (0.8f));
     g.setFont (Font (11.5f));
-    const int hx = (practiceBtn.isVisible() ? practiceBtn.getRight() : looperBtn.getRight()) + 16;
+    const int hx = (practiceBtn.isVisible() ? practiceBtn.getRight() : metersBtn.getRight()) + 16;
     g.drawFittedText (tr ("Drag a slot header to reorder  |  right-click a header for patches / kill dry / tails, a knob for modulation  |  drop .nam / .wav / presets onto the window"),
                       hx, getHeight() - 22, getWidth() - 40 - hx, 16, Justification::centred, 1, 0.8f);
 }
@@ -3270,6 +3276,7 @@ void OmniChainPanel::resized()
         modBtn.setBounds (bottom.removeFromLeft (92).withTrimmedBottom (1)); bottom.removeFromLeft (6);
         liveBtn.setBounds (bottom.removeFromLeft (80).withTrimmedBottom (1)); bottom.removeFromLeft (6);
         looperBtn.setBounds (bottom.removeFromLeft (70).withTrimmedBottom (1)); bottom.removeFromLeft (6);
+        metersBtn.setBounds (bottom.removeFromLeft (70).withTrimmedBottom (1)); bottom.removeFromLeft (6);
         practiceBtn.setBounds (bottom.removeFromLeft (78).withTrimmedBottom (1));
     }
     area.reduce (16, 4);
@@ -3278,6 +3285,7 @@ void OmniChainPanel::resized()
     live.setBounds (area);
     looper.setBounds (area);
     practice.setBounds (area);
+    meters.setBounds (area);
     const int gapX = 22, gapY = 26;
     const int cw = (area.getWidth() - 3 * gapX) / 4, ch = (area.getHeight() - gapY) / 2;
     for (int i = 0; i < oc::kNumSlots; ++i)

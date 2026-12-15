@@ -77,6 +77,12 @@ public:
     float getSlotMeter (int s) const { return slots[(size_t) s].meter.load (std::memory_order_relaxed); }
     float takeInPeak()  { return inPeak.exchange (0.0f); }
     float takeOutPeak() { return outPeak.exchange (0.0f); }
+    // Pro metering (v2.10): the level going into the chain (after Input) for the meter view, and each slot's share of
+    // the audio thread: the time its effect takes / the time the audio lasts, averaged over about 0.3 s.
+    float takeMeterInPeak() { return meterInPeak.exchange (0.0f); }
+    int getInputClips() const { return inClips.load (std::memory_order_relaxed); }
+    void resetInputClips() { inClips.store (0, std::memory_order_relaxed); }
+    float getSlotCpu (int s) const { return s >= 0 && s < kNumSlots ? slotCpu[s].load (std::memory_order_relaxed) : 0.0f; }
     double getSampleRate() const { return sr; }
     std::atomic<bool> trails { true };   // delays / reverbs ring out after bypass instead of being cut (slots set to "Global")
     enum TailMode { TailGlobal = 0, TailTrails, TailCut };
@@ -173,6 +179,10 @@ private:
     double sr = 0.0;
     int maxBlock = 0;
     std::vector<float> wetL, wetR, dryL, dryR;
-    std::atomic<float> inPeak { 0.0f }, outPeak { 0.0f };
+    std::atomic<float> inPeak { 0.0f }, outPeak { 0.0f }, meterInPeak { 0.0f };
+    std::atomic<int> inClips { 0 };
+    std::atomic<float> slotCpu[kNumSlots] {};
+    double cpuNs[kNumSlots] = {};
+    int cpuSamples = 0;
 };
 } // namespace oc
