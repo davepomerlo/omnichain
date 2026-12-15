@@ -550,3 +550,39 @@ One or two harmonies that stay in key: set the key and scale, pick the intervals
 Shifts everything you play, chords too: a virtual capo or down-tuning, a whammy pedal (map Pedal to an expression pedal), or a harmony.	コードも含めて弾いた音すべてをシフト。仮想カポやダウンチューニング、ワーミー (Pedalをエクスプレッションペダルに割り当て)、ハーモニーに。
 Hearing %1	検出: %1
 Voice %1: %2	ボイス%1: %2
+Practice	練習
+Practice: a drum machine, and a song player that slows down, changes key and loops a section	練習: ドラムマシンと、曲を遅くしたりキーを変えたり一部分をループしたりできるプレーヤー
+Drum machine	ドラムマシン
+Backing track	伴奏トラック
+Drums	ドラム
+Fills	フィル
+Pause	一時停止
+Tempo	テンポ
+Volume	音量
+Open song...	曲を開く...
+To start	先頭へ
+Set A	A点
+Set B	B点
+Loop A-B	A-Bループ
+Clear A-B	A-B解除
+Loop %1 - %2	ループ %1 - %2
+Click: jump there   Drag: mark a loop	クリック: その位置へ   ドラッグ: ループ範囲を指定
+Open a song or drop it here. Slow it down to learn a part, change its key, and loop the hard bit (drag across the waveform).	曲を開くか、ここにドロップしてください。遅くしてフレーズを覚えたり、キーを変えたり、難しい部分をループしたりできます (波形をドラッグ)。
+Open a song to play along with	一緒に弾く曲を開く
+The file is too short	ファイルが短すぎます
+Drums on / off	ドラム オン / オフ
+Backing track play / pause	伴奏トラック 再生 / 一時停止
+Drums on / off. They follow the app's tempo and start on the next bar. Right-click to assign a MIDI footswitch.	ドラムのオン / オフ。アプリのテンポに合わせ、次の小節から始まります。右クリックでMIDIフットスイッチを割り当てられます。
+A drum fill at the end of every 4th bar	4小節ごとにドラムフィルを入れます
+Drum style	ドラムのスタイル
+The app's tempo: drums, metronome, synced delays and the looper all follow it	アプリのテンポ: ドラム、メトロノーム、同期ディレイ、ルーパーがすべて従います
+Drum volume	ドラムの音量
+Play the song slower or faster without changing its key	キーを変えずに曲を遅く / 速く再生します
+Change the song's key in semitones without changing its speed (e.g. -1 for a band tuned down a half step)	速さを変えずに曲のキーを半音単位で変えます (例: 半音下げチューニングのバンドなら -1)
+Song volume	曲の音量
+Open a song to play along with (WAV, AIFF, FLAC, Ogg or MP3). You can also drop a file here.	一緒に弾く曲を開きます (WAV、AIFF、FLAC、Ogg、MP3)。ファイルをここにドロップすることもできます。
+Play / pause the song. Right-click to assign a MIDI footswitch.	曲の再生 / 一時停止。右クリックでMIDIフットスイッチを割り当てられます。
+Back to the start (or to A while looping)	先頭へ戻ります (ループ中はA点へ)
+Loop start: where the song is now	ループの開始: 曲の現在位置
+Loop end: where the song is now. Or drag across the waveform to mark a section.	ループの終了: 曲の現在位置。波形をドラッグして範囲を指定することもできます。
+Repeat the A-B section (the whole song if none is marked)	A-B区間を繰り返します (指定がなければ曲全体)

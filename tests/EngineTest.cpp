@@ -4,6 +4,7 @@
 #include "../Source/dsp/NamEffect.h"
 #include "../Source/dsp/Looper.h"
 #include "../Source/dsp/ToneMatch.h"
+#include "../Source/dsp/Practice.h"
 #include <functional>
 #include <array>
 #include "json.hpp"
@@ -945,6 +946,76 @@ int main (int argc, char** argv)
         }
         std::printf ("smart pitch: %s\n", pf ? "FAILED" : "all OK");
         failures += pf;
+    }
+
+    // ---------- 10. Practice tools: drum machine on the beat clock, slow-down / transpose player with A-B loop ----------
+    {
+        using namespace oc::practice;
+        int qf = 0;
+        auto check = [&] (bool ok, const char* what) { std::printf ("  practice %-56s %s\n", what, ok ? "OK" : "<-- FAIL"); if (! ok) ++qf; };
+        {
+            Drums d; d.prepare (sr);
+            std::vector<float> L (256), R (256); double beat = 0; const double bpm = 120; bool firstHit = false, fin = true; float pk = 0;
+            for (int b = 0; b < (int) (8.0 * sr / 256); ++b)        // 4 bars at 120 BPM
+            {
+                std::fill (L.begin(), L.end(), 0.0f); std::fill (R.begin(), R.end(), 0.0f);
+                d.process (L.data(), R.data(), 256, beat, bpm, 4.0, 0, 1.0f, false);
+                if (b == 0) firstHit = d.hits >= 2 && std::abs (L[3]) > 0.0f;
+                for (int i = 0; i < 256; ++i) { fin &= std::isfinite (L[(size_t) i]); pk = std::max (pk, std::abs (L[(size_t) i])); }
+                beat += 256 * bpm / 60.0 / sr;
+            }
+            // Rock: per bar 3 kicks, 2 snares, 8 hats = 13 hits; 4 bars
+            std::printf ("  practice   rock, 4 bars: %d hits, peak %.2f\n", d.hits, pk);
+            check (firstHit && d.hits == 4 * 13, "Rock: every hit of 4 bars, starting on the first sample");
+            check (fin && pk > 0.1f && pk < 1.5f, "drums are a sensible level");
+            Drums f; f.prepare (sr); beat = 0;
+            for (int b = 0; b < (int) (8.0 * sr / 256); ++b) { f.process (L.data(), R.data(), 256, beat, bpm, 4.0, 0, 1.0f, true); beat += 256 * bpm / 60.0 / sr; }
+            check (f.hits > d.hits, "fills add a roll every 4th bar");
+            Drums s3; s3.prepare (sr); beat = 0;
+            for (int b = 0; b < (int) (2.0 * sr / 256); ++b) { s3.process (L.data(), R.data(), 256, beat, bpm, 4.0, 3, 1.0f, false); beat += 256 * bpm / 60.0 / sr; }
+            check (s3.hits == 2 + 2 + 8, "Shuffle runs on triplets");
+        }
+        {
+            // a 2 s 220 Hz tone as the "song"
+            const int len = (int) (2.0 * sr);
+            std::vector<float> tr ((size_t) len);
+            for (int i = 0; i < len; ++i) tr[(size_t) i] = 0.4f * (float) std::sin (k2Pi * 220.0 * i / sr);
+            const float* src[1] = { tr.data() };
+            auto play = [&] (double speed, double semis, double seconds, bool loop, double A, double B, std::vector<float>& out, Stretcher& st)
+            {
+                out.assign ((size_t) (seconds * sr), 0.0f); std::vector<float> r (out.size(), 0.0f); bool live = true; int done = 0;
+                while (done < (int) out.size() && live)
+                {
+                    const int n = std::min (256, (int) out.size() - done);
+                    live = st.process (src, 1, len, out.data() + done, r.data() + done, n, speed, semis, 1.0f, loop, A, B);
+                    done += n;
+                }
+                return done;
+            };
+            auto freq = [&] (const std::vector<float>& x, int from, int to)
+            {
+                int c = 0; int first = -1, last = -1;
+                for (int i = from + 1; i < to; ++i) if (x[(size_t) i - 1] <= 0 && x[(size_t) i] > 0) { if (first < 0) first = i; last = i; ++c; }
+                return c > 1 ? (c - 1) * sr / (last - first) : 0.0;
+            };
+            Stretcher st; st.prepare (sr);
+            std::vector<float> out;
+            play (1.0, 0.0, 1.5, false, 0, 0, out, st);
+            float err = 0; for (int i = (int) (0.1 * sr); i < (int) (1.4 * sr); ++i) err = std::max (err, std::abs (out[(size_t) i] - tr[(size_t) i]));
+            check (err < 1.0e-3f, "speed 100%: the track plays back unchanged");
+            st.reset(); const int done = play (0.5, 0.0, 6.0, false, 0, 0, out, st);
+            const double f = freq (out, (int) (0.5 * sr), (int) (3.0 * sr));
+            std::printf ("  practice   half speed: %.2f s for a 2 s track, %.1f Hz\n", done / sr, f);
+            check (std::abs (done / sr - 4.0) < 0.15 && std::abs (f - 220.0) < 2.0, "half speed: twice as long, same pitch");
+            st.reset(); play (1.0, 12.0, 1.5, false, 0, 0, out, st);
+            check (std::abs (freq (out, (int) (0.2 * sr), (int) (1.4 * sr)) - 440.0) < 4.0, "+12 semitones at full speed: an octave up");
+            st.reset (0.5 * sr); play (1.0, 0.0, 3.0, true, 0.5 * sr, 1.0 * sr, out, st);
+            check (st.position() >= 0.5 * sr && st.position() <= 1.0 * sr + 2000, "the A-B loop keeps playing between A and B");
+            st.reset(); const int d2 = play (1.25, -2.0, 4.0, false, 0, 0, out, st);
+            check (std::abs (d2 / sr - 1.6) < 0.15 && std::abs (freq (out, (int) (0.2 * sr), (int) (1.4 * sr)) - 196.0) < 3.0, "125% and -2 semitones together");
+        }
+        std::printf ("practice: %s\n", qf ? "FAILED" : "all OK");
+        failures += qf;
     }
 
     std::printf ("\n%s (%d failures)\n", failures ? "FAILED" : "ALL OK", failures);

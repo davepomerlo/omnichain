@@ -4,6 +4,7 @@
 #include "dsp/Engine.h"
 #include "dsp/Looper.h"
 #include "dsp/ToneMatch.h"
+#include "dsp/Practice.h"
 #include "Presets.h"
 #include "Tone3000.h"
 
@@ -252,6 +253,24 @@ public:
     juce::File lastRender;
     void serviceRender();
 
+    // Practice tools (v2.10): a drum machine on the beat clock and a backing-track player that slows a song down or
+    // changes its key, with an A-B loop. Both are mixed in after the recorder, like the metronome: heard, not recorded.
+    std::atomic<bool> drumsOn { false }, drumFills { true };
+    std::atomic<int> drumStyle { 0 };
+    std::atomic<float> drumVol { 0.6f };
+    static juce::StringArray drumStyleNames();
+    bool loadBacking (const juce::File& f, juce::String& error);
+    void unloadBacking();
+    bool hasBacking() const { return backingActive.load() != nullptr; }
+    juce::File backingFile;
+    std::vector<float> backingPeaks;              // for the waveform: max |sample| per 1/200 s
+    std::atomic<bool> backingPlaying { false }, backingLoop { false };
+    std::atomic<float> backingSpeed { 1.0f }, backingSemis { 0.0f }, backingVol { 0.8f };
+    std::atomic<double> backingA { 0.0 }, backingB { 0.0 };   // A-B loop, seconds (B <= A: loop the whole song)
+    void seekBacking (double seconds) { backingSeek.store (juce::jmax (0.0, seconds)); }
+    double getBackingSeconds() const { return backingRate > 0 ? backingPos.load() / backingRate : 0.0; }
+    double getBackingLength() const { return backingLen; }
+
     juce::AudioProcessorValueTreeState apvts;
     oc::Engine engine;
     juce::String currentPresetName { "Init (empty chain)" };
@@ -267,6 +286,11 @@ private:
         collectToneMatch();
         if (reampEnded.exchange (false)) stopReamp();
         if (renderer != nullptr) serviceRender();
+        if (backingReload.exchange (false) && backingFile.existsAsFile())
+        {
+            const auto a = backingA.load(), b = backingB.load(); const auto t = getBackingSeconds(); juce::String e;
+            if (loadBacking (backingFile, e)) { backingA = a; backingB = b; seekBacking (t); }
+        }
     }
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
     void setParamValue (juce::RangedAudioParameter* p, float normalised);
@@ -333,6 +357,16 @@ private:
     std::atomic<bool> reampEnded { false };
     struct Renderer;
     std::unique_ptr<Renderer> renderer;
+    oc::practice::Drums drums;
+    bool drumsWasOn = false;
+    oc::practice::Stretcher stretcher;
+    std::unique_ptr<juce::AudioBuffer<float>> backingBuf;
+    std::atomic<juce::AudioBuffer<float>*> backingActive { nullptr };
+    juce::CriticalSection backingLock;
+    std::atomic<double> backingPos { 0.0 }, backingSeek { -1.0 };
+    double backingRate = 0.0, backingLen = 0.0;
+    std::atomic<bool> backingReload { false };
+    void mixPractice (juce::AudioBuffer<float>& buffer, int n, int numOut, double blockBeat, const oc::Context& ctx, bool dawRolling);
     std::unique_ptr<oc_t3k::Picker> tone3000;     // last member: stopped first when the plugin closes
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (OmniChainProcessor)
