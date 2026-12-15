@@ -72,6 +72,8 @@ OmniChainProcessor::~OmniChainProcessor()
     stopTimer();
     midiTimer.stopTimer();
     stopRecording();
+    stopReamp();
+    renderer.reset();
 }
 
 AudioProcessorValueTreeState::ParameterLayout OmniChainProcessor::createLayout()
@@ -139,6 +141,7 @@ void OmniChainProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     engine.prepare (sampleRate, samplesPerBlock);
     monoScratch.assign ((size_t) jmax (samplesPerBlock, 4096), 0.0f);
+    diScratch.setSize (2, jmax (2 * samplesPerBlock, 4096));
     setLatencySamples (0);
 }
 
@@ -203,6 +206,34 @@ void OmniChainProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& m
             default: break;   // stereo: both inputs as they come
         }
     }
+    // reamping: a DI file plays into the chain in place of the input
+    if (reampActive.load (std::memory_order_acquire) != nullptr)
+    {
+        const ScopedTryLock sl (reampLock);
+        if (sl.isLocked())
+            if (auto* rb = reampActive.load())
+            {
+                const int len = rb->getNumSamples(), rc = rb->getNumChannels();
+                int64 pos = reampPos.load (std::memory_order_relaxed);
+                float* outR = numOut > 1 ? buffer.getWritePointer (1) : nullptr;
+                for (int i = 0; i < n; ++i)
+                {
+                    if (pos >= len) { if (reampLoop.load (std::memory_order_relaxed) && len > 0) pos = 0; else { reampEnded = true; } }
+                    const bool on = pos < len;
+                    L[i] = on ? rb->getSample (0, (int) pos) : 0.0f;
+                    if (outR != nullptr) outR[i] = on ? rb->getSample (rc > 1 ? 1 : 0, (int) pos) : 0.0f;
+                    if (on) ++pos;
+                }
+                reampPos.store (pos, std::memory_order_relaxed);
+            }
+    }
+    // the dry input, for the DI file next to a recording
+    const bool diRec = activeDiWriter.load (std::memory_order_acquire) != nullptr && n <= diScratch.getNumSamples();
+    if (diRec)
+    {
+        diScratch.copyFrom (0, 0, L, n);
+        diScratch.copyFrom (1, 0, numOut > 1 && numIn > 1 ? buffer.getReadPointer (1) : L, n);
+    }
     const bool tuning = tunerOn.load (std::memory_order_relaxed);
     if (tuning)
     {
@@ -243,6 +274,12 @@ void OmniChainProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& m
                 const float* chans[2] = { buffer.getReadPointer (0), buffer.getReadPointer (numOut > 1 ? 1 : 0) };
                 wr->write (chans, n);
                 recordedSamples += n;
+                if (diRec)
+                    if (auto* dw = activeDiWriter.load())
+                    {
+                        const float* dch[2] = { diScratch.getReadPointer (0), diScratch.getReadPointer (1) };
+                        dw->write (dch, n);
+                    }
             }
     }
 
@@ -323,6 +360,7 @@ void OmniChainProcessor::getStateInformation (MemoryBlock& destData)
     state.setProperty ("program", currentProgram, nullptr);
     state.setProperty ("quality", quality.load(), nullptr);
     state.setProperty ("inputMode", inputMode.load(), nullptr);
+    state.setProperty ("recordDI", recordDI.load(), nullptr);
     for (int sl = 0; sl < oc::kNumSlots; ++sl)
     {
         // Looper settings: "index=value" pairs for the ones not at their default
@@ -360,6 +398,7 @@ void OmniChainProcessor::setStateInformation (const void* data, int sizeInBytes)
             // projects from before v2.9 played both inputs in stereo; keep that in a DAW so their sound doesn't change.
             // The app is for playing a guitar, so it starts in mono there (the 2i2's input 2 hiss in the right ear).
             inputMode = jlimit (0, (int) NumInputModes - 1, (int) apvts.state.getProperty ("inputMode", isStandalone() ? (int) InMono1 : (int) InStereo));
+            recordDI = (bool) apvts.state.getProperty ("recordDI", true);
             loadLoopOpts (apvts.state);
             pushAllToneMatch();
             pushRoutingToEngine();
@@ -1451,9 +1490,27 @@ bool OmniChainProcessor::startRecording()
     os.release();   // the writer owns the stream now
     writerThread.startThread();
     threadedWriter = std::make_unique<AudioFormatWriter::ThreadedWriter> (writer, writerThread, 32768);
+    // the DI: mono when OmniChain takes one input, stereo when it takes both
+    lastDIRecording = File();
+    if (recordDI.load())
+    {
+        diChans = inputMode.load() == InStereo ? 2 : 1;
+        const auto dfile = file.getSiblingFile (file.getFileNameWithoutExtension() + " DI.wav");
+        if (auto ds = dfile.createOutputStream())
+        {
+            std::unique_ptr<OutputStream> dos (ds.release());
+            if (auto* dwr = wav.createWriterFor (dos.get(), sr, (unsigned int) diChans, 24, {}, 0))
+            {
+                dos.release();
+                diWriter = std::make_unique<AudioFormatWriter::ThreadedWriter> (dwr, writerThread, 32768);
+                lastDIRecording = dfile;
+            }
+        }
+    }
     recordedSamples = 0;
     lastRecording = file;
     const ScopedLock sl (writerLock);
+    activeDiWriter = diWriter.get();
     activeWriter = threadedWriter.get();
     return true;
 }
@@ -1463,8 +1520,10 @@ void OmniChainProcessor::stopRecording()
     {
         const ScopedLock sl (writerLock);
         activeWriter = nullptr;
+        activeDiWriter = nullptr;
     }
     threadedWriter.reset();   // flushes and closes the file
+    diWriter.reset();
 }
 
 // ------------------------------------------------------------------ patches
@@ -2046,4 +2105,151 @@ bool OmniChainProcessor::loadToneMatchReference (int slot, const File& audio, St
     d.refName = audio.getFileNameWithoutExtension();
     setToneMatch (slot, d);
     return true;
+}
+
+// =====================================================================================
+// Reamping (v2.10)
+static std::unique_ptr<AudioBuffer<float>> readWholeFile (AudioFormatManager& fm, const File& f, double targetRate, double maxSeconds, double& fileRate, String& error)
+{
+    std::unique_ptr<AudioFormatReader> rd (fm.createReaderFor (f));
+    if (rd == nullptr) { error = "Can't read this file (WAV, AIFF, FLAC, Ogg or MP3)"; return nullptr; }
+    fileRate = rd->sampleRate;
+    const int64 len = jmin (rd->lengthInSamples, (int64) (rd->sampleRate * maxSeconds));
+    if (len < 16) { error = "The file is empty"; return nullptr; }
+    const int nc = (int) jlimit (1u, 2u, rd->numChannels);
+    AudioBuffer<float> raw (nc, (int) len);
+    rd->read (&raw, 0, (int) len, 0, true, nc > 1);
+    if (targetRate <= 0 || std::abs (targetRate - rd->sampleRate) < 0.5)
+        return std::make_unique<AudioBuffer<float>> (std::move (raw));
+    const double ratio = rd->sampleRate / targetRate;
+    const int outLen = (int) ((double) len / ratio);
+    auto out = std::make_unique<AudioBuffer<float>> (nc, outLen);
+    for (int c = 0; c < nc; ++c)
+    {
+        LagrangeInterpolator li;
+        li.process (ratio, raw.getReadPointer (c), out->getWritePointer (c), outLen);
+    }
+    return out;
+}
+
+bool OmniChainProcessor::startReamp (const File& di, String& error)
+{
+    stopReamp();
+    double fr = 0;
+    auto buf = readWholeFile (formats, di, getSampleRate(), 20.0 * 60.0, fr, error);
+    if (buf == nullptr) return false;
+    reampBuf = std::move (buf);
+    reampPos = 0; reampEnded = false;
+    const ScopedLock sl (reampLock);
+    reampActive = reampBuf.get();
+    return true;
+}
+
+void OmniChainProcessor::stopReamp()
+{
+    {
+        const ScopedLock sl (reampLock);
+        reampActive = nullptr;
+    }
+    reampBuf.reset();
+    reampEnded = false;
+}
+
+double OmniChainProcessor::getReampSeconds() const { return getSampleRate() > 0 ? (double) reampPos.load() / getSampleRate() : 0.0; }
+double OmniChainProcessor::getReampLength() const
+{
+    const ScopedLock sl (reampLock);
+    auto* b = reampActive.load();
+    return b != nullptr && getSampleRate() > 0 ? b->getNumSamples() / getSampleRate() : 0.0;
+}
+
+// Renders a DI file through a copy of the current sound, on its own thread, so playing goes on meanwhile.
+struct OmniChainProcessor::Renderer : Thread
+{
+    Renderer() : Thread ("OmniChain reamp render") {}
+    ~Renderer() override { stopThread (10000); }
+    std::unique_ptr<OmniChainProcessor> clone;
+    std::unique_ptr<AudioBuffer<float>> di;
+    double rate = 48000.0;
+    File out;
+    std::atomic<float> progress { 0.0f };
+    std::atomic<bool> finished { false };
+    bool ok = false;
+    String error;
+
+    void run() override
+    {
+        constexpr int bs = 512;
+        AudioBuffer<float> buf (2, bs); MidiBuffer midi;
+        auto block = [&] (int from, int n)
+        {
+            buf.clear();
+            for (int c = 0; c < 2; ++c)
+                if (from >= 0) buf.copyFrom (c, 0, *di, jmin (c, di->getNumChannels() - 1), from, n);
+            clone->processBlock (buf, midi);
+        };
+        // let the effects build and settle (crossfades, NAM warm-up)
+        for (int b = 0; b < (int) (0.5 * rate / bs) && ! threadShouldExit(); ++b) { clone->engine.service(); block (-1, bs); }
+        std::unique_ptr<AudioFormatWriter> w;
+        if (auto st = out.createOutputStream())
+        {
+            std::unique_ptr<OutputStream> os (st.release());
+            w.reset (WavAudioFormat().createWriterFor (os.get(), rate, 2, 24, {}, 0));
+            if (w != nullptr) os.release();
+        }
+        if (w == nullptr) { error = "Can't write the file"; finished = true; return; }
+        const int len = di->getNumSamples(), tail = (int) (2.0 * rate);
+        for (int pos = 0; pos < len + tail && ! threadShouldExit(); pos += bs)
+        {
+            const int n = jmin (bs, len + tail - pos);
+            if (n < bs) buf.setSize (2, n, true, false, true);
+            if (pos < len) { const int m = jmin (n, len - pos); buf.clear(); for (int c = 0; c < 2; ++c) buf.copyFrom (c, 0, *di, jmin (c, di->getNumChannels() - 1), pos, m); clone->processBlock (buf, midi); }
+            else { buf.clear(); clone->processBlock (buf, midi); }
+            w->writeFromAudioSampleBuffer (buf, 0, n);
+            if (((pos / bs) & 63) == 0) clone->engine.service();
+            progress = (float) pos / (float) (len + tail);
+        }
+        ok = ! threadShouldExit();
+        w.reset();
+        if (! ok) out.deleteFile();
+        progress = 1.0f;
+        finished = true;
+    }
+};
+
+float OmniChainProcessor::getRenderProgress() const { return renderer != nullptr ? renderer->progress.load() : 0.0f; }
+
+bool OmniChainProcessor::startRender (const File& diFile, String& error)
+{
+    if (renderer != nullptr) { error = "A render is already running"; return false; }
+    double fr = 0;
+    auto buf = readWholeFile (formats, diFile, 0.0, 60.0 * 60.0, fr, error);
+    if (buf == nullptr) return false;
+    auto r = std::make_unique<Renderer>();
+    r->rate = fr; r->di = std::move (buf);
+    String base = diFile.getFileNameWithoutExtension();
+    if (base.endsWithIgnoreCase (" DI")) base = base.dropLastCharacters (3);
+    r->out = getRecordingsFolder().getNonexistentChildFile (base + " (" + currentPresetName.replaceCharacters ("\\/:*?\"<>|", "_________") + ")", ".wav");
+    // a copy of the current sound: everything that's saved with a project
+    MemoryBlock mb; getStateInformation (mb);
+    r->clone = std::make_unique<OmniChainProcessor>();
+    r->clone->setPlayConfigDetails (2, 2, fr, 512);
+    r->clone->setNonRealtime (true);
+    r->clone->prepareToPlay (fr, 512);
+    r->clone->setStateInformation (mb.getData(), (int) mb.getSize());
+    r->clone->metronomeOn = false; r->clone->tunerOn = false;
+    r->clone->stopTimer();                                // its message-thread services aren't needed: the render thread does them
+    renderer = std::move (r);
+    renderer->startThread();
+    return true;
+}
+
+void OmniChainProcessor::serviceRender()
+{
+    if (renderer == nullptr || ! renderer->finished.load()) return;
+    renderer->stopThread (10000);
+    if (renderer->ok) { lastRender = renderer->out; renderMessage = oc_i18n::trf ("Rendered %1", { renderer->out.getFileName() }); }
+    else renderMessage = renderer->error.isNotEmpty() ? oc_i18n::tr (renderer->error) : oc_i18n::tr ("Render stopped");
+    ++renderSerial;
+    renderer.reset();
 }

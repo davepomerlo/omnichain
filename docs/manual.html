@@ -408,8 +408,16 @@
     <li><span class="ui">Tempo</span> and <span class="ui">Tap</span>: the tempo for synced effects. Click the number to type one.</li>
     <li><span class="ui">Metronome</span> with its volume (not recorded).</li>
     <li><span class="ui">Tuner</span>: mutes the output while open. Reads from a bass's low B (and below) to the top of a guitar.</li>
-    <li><span class="ui">Record</span>: saves what you play, with effects, as a WAV in <code>Documents/OmniChain Recordings</code>.</li>
+    <li><span class="ui">Record</span>: saves what you play, with effects, as a WAV in <code>Documents/OmniChain Recordings</code>. It also saves the dry guitar next to it as <em>... DI.wav</em> (mono when you use one input), so you can reamp it later.</li>
+    <li><span class="ui">Recordings</span>: opens a menu with the recordings folder and reamping (below).</li>
     <li><span class="ui">MIDI</span>: your footswitch mappings.</li>
+  </ul>
+  <h3>Reamping</h3>
+  <p>Reamping plays a recorded DI part through your sound, so you can find the right tone after you've played the part.</p>
+  <ul>
+    <li><span class="ui">Recordings &gt; Reamp: play a DI file through your sound...</span>: the file plays into the chain in place of your input. Change presets and knobs while it plays. With <span class="ui">Loop the DI file</span> ticked it plays round until you choose <span class="ui">Stop reamping</span>. The toolbar shows how far it has played.</li>
+    <li><span class="ui">Recordings &gt; Render a DI file through your sound to a WAV...</span>: runs the file through a copy of your current sound in the background, faster than real time, and saves <em>name (preset).wav</em> in the recordings folder. You can keep playing while it renders. NAM captures run at their best quality.</li>
+    <li>Any WAV, AIFF, FLAC, Ogg or MP3 works, including DI tracks from your DAW or from other people. Untick <span class="ui">Record the dry DI too</span> if you don't want the DI files.</li>
   </ul>
 </section>
 

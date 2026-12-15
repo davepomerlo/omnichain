@@ -2474,7 +2474,7 @@ StandaloneBar::StandaloneBar (OmniChainProcessor& p) : proc (p)
     audioBtn.setTooltip ("Choose your audio interface, inputs, sample rate and buffer size (smaller buffer = lower latency)");
     inputBtn.setTooltip ("Turn your guitar input on or off. It starts muted to avoid feedback through laptop speakers.");
     tapBtn.setTooltip ("Tap four times in time to set the tempo for synced delays, tremolos, glitches and arps");
-    recBtn.setTooltip ("Record what you play (with all effects) to a WAV file in Documents/OmniChain Recordings");
+    recBtn.setTooltip ("Record what you play (with all effects) to a WAV file in Documents/OmniChain Recordings, plus the dry DI so you can reamp it later");
 
     audioBtn.onClick = []
     {
@@ -2496,7 +2496,8 @@ StandaloneBar::StandaloneBar (OmniChainProcessor& p) : proc (p)
         if (recBtn.getToggleState()) { if (! proc.startRecording()) recBtn.setToggleState (false, dontSendNotification); }
         else proc.stopRecording();
     };
-    folderBtn.onClick = [] { OmniChainProcessor::getRecordingsFolder().startAsProcess(); };
+    folderBtn.onClick = [this] { showRecordingsMenu(); };
+    folderBtn.setTooltip ("Open the recordings folder, reamp a DI file (play it through your sound) or render one to a WAV");
 
     bpm.setSliderStyle (Slider::LinearHorizontal);
     bpm.setTextBoxStyle (Slider::TextBoxLeft, false, 84, 22);
@@ -2521,6 +2522,7 @@ StandaloneBar::StandaloneBar (OmniChainProcessor& p) : proc (p)
     addAndMakeVisible (metroVol);
 
     recTime.setFont (Font (13.0f, Font::bold));
+    recTime.setMinimumHorizontalScale (0.55f);
     recTime.setColour (Label::textColourId, Colour (0xffff6b6b));
     addAndMakeVisible (recTime);
     startTimerHz (10);
@@ -2575,6 +2577,45 @@ void showMidiMenu (OmniChainProcessor& proc, Component* target, std::function<vo
     });
 }
 
+void StandaloneBar::showRecordingsMenu()
+{
+    PopupMenu m;
+    m.addItem (1, tr ("Open the recordings folder"));
+    m.addSeparator();
+    m.addItem (2, tr ("Reamp: play a DI file through your sound..."));
+    if (proc.isReamping()) m.addItem (3, tr ("Stop reamping"));
+    m.addItem (4, tr ("Loop the DI file"), true, proc.reampLoop.load());
+    m.addItem (5, tr ("Render a DI file through your sound to a WAV..."), ! proc.isRendering());
+    m.addSeparator();
+    m.addItem (6, tr ("Record the dry DI too"), true, proc.recordDI.load());
+    SafePointer<StandaloneBar> safe (this);
+    m.showMenuAsync (PopupMenu::Options().withTargetComponent (&folderBtn), [safe] (int r)
+    {
+        if (safe == nullptr) return;
+        auto& p = safe->proc;
+        if (r == 1) OmniChainProcessor::getRecordingsFolder().startAsProcess();
+        else if (r == 2) safe->pickDI (false);
+        else if (r == 3) p.stopReamp();
+        else if (r == 4) p.reampLoop = ! p.reampLoop.load();
+        else if (r == 5) safe->pickDI (true);
+        else if (r == 6) p.recordDI = ! p.recordDI.load();
+    });
+}
+
+void StandaloneBar::pickDI (bool render)
+{
+    const File start = proc.lastDIRecording.existsAsFile() ? proc.lastDIRecording : OmniChainProcessor::getRecordingsFolder().getChildFile ("x");
+    chooser = std::make_unique<FileChooser> (render ? tr ("Pick a DI file to render") : tr ("Pick a DI file to reamp"), start, "*.wav;*.aif;*.aiff;*.flac;*.ogg;*.mp3");
+    SafePointer<StandaloneBar> safe (this);
+    chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles, [safe, render] (const FileChooser& fc)
+    {
+        if (safe == nullptr || fc.getResult() == File()) return;
+        String err;
+        const bool ok = render ? safe->proc.startRender (fc.getResult(), err) : safe->proc.startReamp (fc.getResult(), err);
+        if (! ok) { safe->note = tr (err); safe->noteUntil = Time::getMillisecondCounterHiRes() + 5000.0; }
+    });
+}
+
 void StandaloneBar::timerCallback()
 {
    #if JucePlugin_Build_Standalone
@@ -2598,7 +2639,20 @@ void StandaloneBar::timerCallback()
         const int t = (int) proc.getRecordingSeconds();
         recTime.setText (String (t / 60) + ":" + String (t % 60).paddedLeft ('0', 2), dontSendNotification);
     }
+    else if (proc.isRendering()) recTime.setText (oc_i18n::trf ("Render %1%", { String (roundToInt (proc.getRenderProgress() * 100.0f)) }), dontSendNotification);
+    else if (proc.isReamping())
+    {
+        const int t = (int) proc.getReampSeconds();
+        recTime.setText (oc_i18n::trf ("Reamp %1", { String (t / 60) + ":" + String (t % 60).paddedLeft ('0', 2) }), dontSendNotification);
+    }
+    else if (Time::getMillisecondCounterHiRes() < noteUntil) recTime.setText (note, dontSendNotification);
     else recTime.setText (proc.lastRecording.existsAsFile() ? "Saved" : "", dontSendNotification);
+    if (proc.renderSerial != shownRender)
+    {
+        shownRender = proc.renderSerial;
+        note = proc.renderMessage; noteUntil = Time::getMillisecondCounterHiRes() + 6000.0;
+        recTime.setTooltip (proc.lastRender.getFullPathName());
+    }
     if (! bpm.isMouseButtonDown() && std::abs (bpm.getValue() - proc.hostlessBpm.load()) > 0.5) bpm.setValue (proc.hostlessBpm.load(), dontSendNotification);
 }
 
@@ -2622,11 +2676,11 @@ void StandaloneBar::resized()
     bpm.setBounds (r.removeFromLeft (140)); r.removeFromLeft (6);
     tapBtn.setBounds (r.removeFromLeft (52)); r.removeFromLeft (22);
     metroBtn.setBounds (r.removeFromLeft (96)); r.removeFromLeft (6);
-    metroVol.setBounds (r.removeFromLeft (90)); r.removeFromLeft (22);
+    metroVol.setBounds (r.removeFromLeft (84)); r.removeFromLeft (22);
     tunerBtn.setBounds (r.removeFromLeft (72)); r.removeFromLeft (8);
     midiBtn.setBounds (r.removeFromLeft (64));
-    folderBtn.setBounds (r.removeFromRight (100)); r.removeFromRight (8);
-    recTime.setBounds (r.removeFromRight (56)); r.removeFromRight (22);
+    folderBtn.setBounds (r.removeFromRight (100)); r.removeFromRight (6);
+    recTime.setBounds (r.removeFromRight (64)); r.removeFromRight (22);
     recBtn.setBounds (r.removeFromRight (80));
 }
 

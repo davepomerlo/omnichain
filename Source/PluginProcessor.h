@@ -234,6 +234,24 @@ public:
     juce::File lastRecording;
     static juce::File getRecordingsFolder();
 
+    // DI recording and reamping (v2.10). Record also writes the dry input ("... DI.wav") so the part can be played
+    // through another sound later: reamping plays a DI file into the chain in place of the input (you hear it and can
+    // tweak while it loops), and rendering runs a DI file through a copy of the current sound to a WAV in the background.
+    std::atomic<bool> recordDI { true };
+    juce::File lastDIRecording;
+    bool startReamp (const juce::File& di, juce::String& error);
+    void stopReamp();
+    bool isReamping() const { return reampActive.load() != nullptr; }
+    double getReampSeconds() const;
+    double getReampLength() const;
+    std::atomic<bool> reampLoop { true };
+    bool startRender (const juce::File& di, juce::String& error);
+    bool isRendering() const { return renderer != nullptr; }
+    float getRenderProgress() const;
+    juce::String renderMessage; int renderSerial = 0;
+    juce::File lastRender;
+    void serviceRender();
+
     juce::AudioProcessorValueTreeState apvts;
     oc::Engine engine;
     juce::String currentPresetName { "Init (empty chain)" };
@@ -247,6 +265,8 @@ private:
         if (! loopJobs.empty()) serviceLoopTransfers();
         tempoFromLoops();
         collectToneMatch();
+        if (reampEnded.exchange (false)) stopReamp();
+        if (renderer != nullptr) serviceRender();
     }
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
     void setParamValue (juce::RangedAudioParameter* p, float normalised);
@@ -302,6 +322,17 @@ private:
     juce::CriticalSection writerLock;
     std::atomic<juce::AudioFormatWriter::ThreadedWriter*> activeWriter { nullptr };
     std::atomic<juce::int64> recordedSamples { 0 };
+    std::unique_ptr<juce::AudioFormatWriter::ThreadedWriter> diWriter;
+    std::atomic<juce::AudioFormatWriter::ThreadedWriter*> activeDiWriter { nullptr };
+    int diChans = 1;
+    juce::AudioBuffer<float> diScratch;
+    std::unique_ptr<juce::AudioBuffer<float>> reampBuf;
+    std::atomic<juce::AudioBuffer<float>*> reampActive { nullptr };
+    juce::CriticalSection reampLock;
+    std::atomic<juce::int64> reampPos { 0 };
+    std::atomic<bool> reampEnded { false };
+    struct Renderer;
+    std::unique_ptr<Renderer> renderer;
     std::unique_ptr<oc_t3k::Picker> tone3000;     // last member: stopped first when the plugin closes
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (OmniChainProcessor)

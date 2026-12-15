@@ -1564,6 +1564,78 @@ int main (int argc, char** argv)
         CHECK (fin, "mic & room audio stays finite");
     }
 
+    // 29. v2.10: DI recording, reamping a DI file live, rendering one through a copy of the sound
+    {
+        OmniChainProcessor q; q.setPlayConfigDetails (2, 2, sr, bs); q.prepareToPlay (sr, bs);
+        for (int sl = 0; sl < 8; ++sl) q.setSlotType (sl, sl == 0 ? oc::FxOverdrive : oc::FxNone, true);
+        q.engine.service(); bool fin = true; runAudio (q, 8, bs, 2, sr, fin); q.engine.service();
+        auto readWav = [] (const File& f, AudioBuffer<float>& out) -> double
+        {
+            std::unique_ptr<AudioFormatReader> rd (WavAudioFormat().createReaderFor (f.createInputStream().release(), true));
+            if (rd == nullptr) return 0.0;
+            out.setSize ((int) rd->numChannels, (int) rd->lengthInSamples);
+            rd->read (&out, 0, (int) rd->lengthInSamples, 0, true, true);
+            return rd->sampleRate;
+        };
+        // record: the sound and the dry DI, mono when one input is used
+        q.inputMode = OmniChainProcessor::InMono1;
+        CHECK (q.recordDI.load() && q.startRecording(), "start recording");
+        runAudio (q, (int) (2.0 * sr / bs), bs, 2, sr, fin);
+        q.stopRecording();
+        AudioBuffer<float> wet, dry;
+        readWav (q.lastRecording, wet);
+        const double drate = readWav (q.lastDIRecording, dry);
+        std::printf ("recorded %s (%d ch, %d) and %s (%d ch, %d)\n", q.lastRecording.getFileName().toRawUTF8(), wet.getNumChannels(), wet.getNumSamples(),
+                     q.lastDIRecording.getFileName().toRawUTF8(), dry.getNumChannels(), dry.getNumSamples());
+        CHECK (q.lastDIRecording.getFileName().endsWith (" DI.wav") && dry.getNumChannels() == 1 && dry.getNumSamples() == wet.getNumSamples() && drate == sr,
+               "a mono DI file next to the recording, the same length");
+        float dmax = 0, diffMax = 0;
+        for (int i = 0; i < dry.getNumSamples(); ++i) { dmax = std::max (dmax, std::abs (dry.getSample (0, i))); diffMax = std::max (diffMax, std::abs (dry.getSample (0, i) - wet.getSample (0, i))); }
+        CHECK (dmax > 0.05f && dmax < 1.0f && diffMax > 0.05f, "the DI is the dry guitar, not the processed sound");
+        // reamp: the DI plays into the chain in place of the input
+        String err;
+        for (int sl = 0; sl < 8; ++sl) q.setSlotType (sl, oc::FxNone, true);
+        q.engine.service(); runAudio (q, 8, bs, 2, sr, fin); q.engine.service(); runAudio (q, 8, bs, 2, sr, fin);
+        q.reampLoop = false;
+        CHECK (q.startReamp (q.lastDIRecording, err) && q.isReamping() && std::abs (q.getReampLength() - dry.getNumSamples() / sr) < 1e-3, "start reamping the DI");
+        {
+            AudioBuffer<float> b (2, bs); MidiBuffer m; double err2 = 0; int64 at = 0;
+            for (int k = 0; k < 20; ++k)
+            {
+                for (int c = 0; c < 2; ++c) for (int i = 0; i < bs; ++i) b.setSample (c, i, 0.7f);   // a live input that must not be heard
+                q.processBlock (b, m);
+                for (int i = 0; i < bs; ++i, ++at) err2 = std::max (err2, (double) std::abs (b.getSample (0, i) - dry.getSample (0, (int) at)));
+            }
+            std::printf ("reamp through an empty chain: largest difference from the DI %.2g\n", err2);
+            CHECK (err2 < 1e-5, "an empty chain plays the DI back exactly, the live input muted");
+        }
+        runAudio (q, (int) (2.5 * sr / bs), bs, 2, sr, fin);
+        for (int i = 0; i < 4; ++i) MessageManager::getInstance()->runDispatchLoopUntil (40);
+        CHECK (! q.isReamping(), "without Loop, reamping stops at the end of the file");
+        // render the DI through the overdrive in the background
+        q.setSlotType (0, oc::FxOverdrive, true); q.engine.service(); runAudio (q, 8, bs, 2, sr, fin);
+        q.currentPresetName = "Render test";
+        CHECK (q.startRender (q.lastDIRecording, err), "start a render");
+        CHECK (! q.startRender (q.lastDIRecording, err), "one render at a time");
+        for (int i = 0; i < 600 && q.isRendering(); ++i) { runAudio (q, 2, bs, 2, sr, fin); MessageManager::getInstance()->runDispatchLoopUntil (20); }
+        AudioBuffer<float> ren;
+        readWav (q.lastRender, ren);
+        float rpk = 0; for (int i = 0; i < ren.getNumSamples(); ++i) rpk = std::max (rpk, std::abs (ren.getSample (0, i)));
+        std::printf ("%s: %d samples, peak %.3f (%s)\n", q.lastRender.getFileName().toRawUTF8(), ren.getNumSamples(), rpk, q.renderMessage.toRawUTF8());
+        CHECK (! q.isRendering() && q.lastRender.getFileName().contains ("Render test") && ren.getNumChannels() == 2
+               && std::abs (ren.getNumSamples() - (dry.getNumSamples() + 2.0 * sr)) <= 512 && rpk > 0.05f && std::isfinite (rpk), "the render has the DI's length plus 2 s, through the sound");
+        // the setting is kept with the app / project
+        q.recordDI = false;
+        MemoryBlock mb; q.getStateInformation (mb);
+        {
+            OmniChainProcessor r; r.setPlayConfigDetails (2, 2, sr, bs); r.prepareToPlay (sr, bs);
+            r.setStateInformation (mb.getData(), (int) mb.getSize());
+            CHECK (! r.recordDI.load(), "Record the dry DI too is remembered");
+        }
+        for (auto f : { q.lastRecording, q.lastDIRecording, q.lastRender }) f.deleteFile();
+        CHECK (fin, "DI / reamp audio stays finite");
+    }
+
     std::printf ("\n%s (%d failures)\n", failures ? "FAILED" : "ALL HOST TESTS OK", failures);
     return failures ? 1 : 0;
 }

@@ -221,7 +221,7 @@ Hold for a performance swell: repeats run away into oscillation, freeze (Reverse
 Tap four times in time to set the tempo for synced delays, tremolos, glitches and arps	リズムに合わせて4回タップすると、同期するディレイ、トレモロ、グリッチ、アルペジオのテンポを設定
 Song tempo for tempo-synced effects. Click the number to type an exact tempo, e.g. 92.5	テンポ同期エフェクト用の曲のテンポ。数字をクリックすると正確なテンポを入力できます（例: 92.5）
 Metronome volume	メトロノームの音量
-Record what you play (with all effects) to a WAV file in Documents/OmniChain Recordings	演奏を（エフェクト込みで）WAVファイルに録音。保存先: ドキュメント/OmniChain Recordings
+Record what you play (with all effects) to a WAV file in Documents/OmniChain Recordings, plus the dry DI so you can reamp it later	演奏を（エフェクト込みで）WAVファイルに録音し、後でリアンプできるようにドライのDIも保存。保存先: ドキュメント/OmniChain Recordings
 Turn your guitar input on or off. It starts muted to avoid feedback through laptop speakers.	ギター入力のオン/オフ。ノートPCのスピーカーでのハウリングを防ぐため、最初はミュートです。
 Choose your audio interface, inputs, sample rate and buffer size (smaller buffer = lower latency)	オーディオインターフェース、入力、サンプルレート、バッファサイズを選択（バッファが小さいほど低レイテンシー）
 Output is muted while the tuner is on. Click anywhere here or press Tuner again to close.	チューナー使用中は出力がミュートされます。ここをクリックするか、もう一度チューナーを押すと閉じます。
@@ -530,3 +530,19 @@ cone edge	コーンの端
 Mic 2 is off	マイク2はオフ
 Room %1%	ルーム %1%
 Drag a mic: up and down moves it across the speaker (centre = brightest, edge = darkest), left and right moves it closer or further away. Double-click resets.	マイクをドラッグ: 上下でスピーカー上の位置 (中心ほど明るく、端ほど暗い)、左右で距離を変えます。ダブルクリックで元に戻ります。
+Open the recordings folder, reamp a DI file (play it through your sound) or render one to a WAV	録音フォルダを開く、DIファイルをリアンプ（自分の音で再生）、またはWAVに書き出し
+Open the recordings folder	録音フォルダを開く
+Reamp: play a DI file through your sound...	リアンプ: DIファイルを自分の音で再生...
+Stop reamping	リアンプを停止
+Loop the DI file	DIファイルをループ
+Render a DI file through your sound to a WAV...	DIファイルを自分の音でWAVに書き出す...
+Record the dry DI too	ドライのDIも録音
+Pick a DI file to render	書き出すDIファイルを選択
+Pick a DI file to reamp	リアンプするDIファイルを選択
+Render %1%	書き出し %1%
+Reamp %1	リアンプ %1
+Rendered %1	書き出しました: %1
+Render stopped	書き出しを中止しました
+Can't write the file	ファイルを書き込めません
+The file is empty	ファイルが空です
+A render is already running	書き出し中です

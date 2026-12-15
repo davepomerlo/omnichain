@@ -445,6 +445,10 @@ private:
     juce::Slider bpm, metroVol;
     juce::Label recTime;
     juce::Array<double> taps;
+    std::unique_ptr<juce::FileChooser> chooser;
+    juce::String note; double noteUntil = 0; int shownRender = 0;
+    void showRecordingsMenu();
+    void pickDI (bool render);
 };
 
 // Everything you see, laid out at a fixed design size; OmniChainEditor scales it to any window size.
