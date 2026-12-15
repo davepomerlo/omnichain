@@ -18,6 +18,7 @@ struct Context
     bool playing = false;
     double beatPos = 0.0;      // quarter notes: the DAW's position while it plays, else a free-running clock (looper quantize, metronome)
     double beatsPerBar = 4.0;  // in quarter notes (6/8 = 3)
+    int meterNum = 4, meterDen = 4;   // the time signature itself (the DAW's, else the app's own setting)
     int quality = 1;           // 0 Eco (half the usual oversampling), 1 High (usual), 2 Ultra (4x the usual)
 };
 // stages of oversampling for an effect whose usual rate is 2^base, at the given quality

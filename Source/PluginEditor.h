@@ -222,7 +222,7 @@ private:
     RCButton drumsBtn { "Drums" }, playBtn { "Play" };
     juce::TextButton fillsBtn { "Fills" }, openBtn { "Open song..." }, startBtn { "To start" }, setA { "Set A" }, setB { "Set B" },
                      loopBtn { "Loop A-B" }, clearAB { "Clear A-B" }, closeBtn { "Close" };
-    juce::ComboBox style;
+    juce::ComboBox style, timeSig;
     juce::Slider tempo, drumVol, speed, semis, songVol;
     juce::Label tempoL, drumVolL, speedL, semisL, songVolL, message;
     juce::Rectangle<int> header, drumsR, songR, waveR, infoR;

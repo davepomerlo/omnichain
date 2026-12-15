@@ -573,8 +573,9 @@ The file is too short	ファイルが短すぎます
 Drums on / off	ドラム オン / オフ
 Backing track play / pause	伴奏トラック 再生 / 一時停止
 Drums on / off. They follow the app's tempo and start on the next bar. Right-click to assign a MIDI footswitch.	ドラムのオン / オフ。アプリのテンポに合わせ、次の小節から始まります。右クリックでMIDIフットスイッチを割り当てられます。
-A drum fill at the end of every 4th bar	4小節ごとにドラムフィルを入れます
+A drum fill at the end of every 4th bar	4小節ごとにドラムフィル（スネアからタム）を入れます
 Drum style	ドラムのスタイル
+Time signature: the drums, the metronome and the looper's bars follow it	拍子：ドラム、メトロノーム、ルーパーの小節がこれに従います
 The app's tempo: drums, metronome, synced delays and the looper all follow it	アプリのテンポ: ドラム、メトロノーム、同期ディレイ、ルーパーがすべて従います
 Drum volume	ドラムの音量
 Play the song slower or faster without changing its key	キーを変えずに曲を遅く / 速く再生します

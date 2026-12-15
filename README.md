@@ -101,7 +101,8 @@ down-tuning, a whammy pedal for an expression pedal, or a fixed harmony.
 **DI recording and reamping** (app): **Record** now also saves the dry guitar (*... DI.wav*). Under **Recordings**, reamp a
 DI file to hear it through your sound while you tweak, or render it through your sound to a new WAV in the background.
 
-**Practice** (app, bottom left): a drum machine with eight styles and fills that follows the app's tempo, and a song player
+**Practice** (app, bottom left): a drum machine with eight styles, any common time signature (4/4, 3/4, 2/4, 5/4, 6/4,
+7/4, 6/8, 9/8, 12/8, 5/8, 7/8) and fills round the toms that follows the app's tempo, and a song player
 that slows a song down (50–150 %) or changes its key without changing the other, with an A-B loop for the hard bits. You
 hear them, the recorder doesn't.
 
@@ -514,7 +515,7 @@ expression pedal. Any other knob can be linked the same way, for example Freeze 
 | New in 2.3 | Typed knob values, typed delay time / tempo, offline-first TONE3000 downloads inbox |
 | New in 2.4 | MIDI learn for footswitches and expression pedals in the standalone app and in Logic / MainStage (OmniChain MIDI) |
 | New in 2.9 | **Bass Preamp**, crossover split in parallel routing, bass cabinets in Amp + Cab, tuner and Guitar Synth down to low B |
-| New in 2.10 | **Tone Match** (match a song or any sound: 30-band EQ learned from a reference and your playing), **Mic & Room** (two draggable virtual mics and a room mic), DI recording and reamping in the app, **Smart Harmony** (in-key harmonies), **Capo / Whammy**, practice tools in the app (drum machine, slow-down / key change with A-B loop), **Meters** (spectrum, LUFS / true peak, input guide, CPU per slot), any window shape, themes, **Stage view**, preset packs (.ocpack), foot controller layout, program change list with banks, MIDI clock |
+| New in 2.10 | **Tone Match** (match a song or any sound: 30-band EQ learned from a reference and your playing), **Mic & Room** (two draggable virtual mics and a room mic), DI recording and reamping in the app, **Smart Harmony** (in-key harmonies), **Capo / Whammy**, practice tools in the app (drum machine with time signatures, slow-down / key change with A-B loop), **Meters** (spectrum, LUFS / true peak, input guide, CPU per slot), any window shape, themes, **Stage view**, preset packs (.ocpack), foot controller layout, program change list with banks, MIDI clock |
 | Loaders | **NAM Capture** (Neural Amp Modeler `.nam`), **Cab IR Loader** (`.wav/.aif/.flac`, zero-latency partitioned convolution) |
 
 ### About "zero latency"

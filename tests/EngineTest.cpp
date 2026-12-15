@@ -960,7 +960,7 @@ int main (int argc, char** argv)
             for (int b = 0; b < (int) (8.0 * sr / 256); ++b)        // 4 bars at 120 BPM
             {
                 std::fill (L.begin(), L.end(), 0.0f); std::fill (R.begin(), R.end(), 0.0f);
-                d.process (L.data(), R.data(), 256, beat, bpm, 4.0, 0, 1.0f, false);
+                d.process (L.data(), R.data(), 256, beat, bpm, 4, 4, 0, 1.0f, false);
                 if (b == 0) firstHit = d.hits >= 2 && std::abs (L[3]) > 0.0f;
                 for (int i = 0; i < 256; ++i) { fin &= std::isfinite (L[(size_t) i]); pk = std::max (pk, std::abs (L[(size_t) i])); }
                 beat += 256 * bpm / 60.0 / sr;
@@ -970,11 +970,65 @@ int main (int argc, char** argv)
             check (firstHit && d.hits == 4 * 13, "Rock: every hit of 4 bars, starting on the first sample");
             check (fin && pk > 0.1f && pk < 1.5f, "drums are a sensible level");
             Drums f; f.prepare (sr); beat = 0;
-            for (int b = 0; b < (int) (8.0 * sr / 256); ++b) { f.process (L.data(), R.data(), 256, beat, bpm, 4.0, 0, 1.0f, true); beat += 256 * bpm / 60.0 / sr; }
+            for (int b = 0; b < (int) (8.0 * sr / 256); ++b) { f.process (L.data(), R.data(), 256, beat, bpm, 4, 4, 0, 1.0f, true); beat += 256 * bpm / 60.0 / sr; }
             check (f.hits > d.hits, "fills add a roll every 4th bar");
             Drums s3; s3.prepare (sr); beat = 0;
-            for (int b = 0; b < (int) (2.0 * sr / 256); ++b) { s3.process (L.data(), R.data(), 256, beat, bpm, 4.0, 3, 1.0f, false); beat += 256 * bpm / 60.0 / sr; }
+            for (int b = 0; b < (int) (2.0 * sr / 256); ++b) { s3.process (L.data(), R.data(), 256, beat, bpm, 4, 4, 3, 1.0f, false); beat += 256 * bpm / 60.0 / sr; }
             check (s3.hits == 2 + 2 + 8, "Shuffle runs on triplets");
+            // time signatures: count the hits of 2 bars of Rock in each
+            auto bars = [&] (int num, int den, int style, bool fl, int nBars, Drums& dd)
+            {
+                dd.prepare (sr); double bt = 0; const auto m = Meter::make (num, den);
+                const double secs = nBars * m.barQ * 60.0 / bpm;
+                for (int b = 0; b < (int) (secs * sr / 256); ++b)
+                {
+                    std::fill (L.begin(), L.end(), 0.0f); std::fill (R.begin(), R.end(), 0.0f);
+                    dd.process (L.data(), R.data(), 256, bt, bpm, num, den, style, 1.0f, fl); bt += 256 * bpm / 60.0 / sr;
+                }
+            };
+            Drums t34; bars (3, 4, 0, false, 2, t34);
+            std::printf ("  practice   3/4: kick %d snare %d hat %d\n", t34.hitsOf[0], t34.hitsOf[1], t34.hitsOf[2]);
+            check (t34.hitsOf[0] == 2 * 1 && t34.hitsOf[1] == 2 * 2 && t34.hitsOf[2] == 2 * 6, "3/4: kick on 1, snare on 2 and 3, six eighth hats");
+            Drums t68; bars (6, 8, 0, false, 2, t68);
+            std::printf ("  practice   6/8: kick %d snare %d hat %d\n", t68.hitsOf[0], t68.hitsOf[1], t68.hitsOf[2]);
+            check (t68.hitsOf[0] == 2 && t68.hitsOf[1] == 2 && t68.hitsOf[2] == 2 * 6, "6/8: kick on 1, snare on 4, every eighth on the hats");
+            Drums t78; bars (7, 8, 0, false, 2, t78);
+            const auto m78 = Meter::make (7, 8);
+            check (m78.groups == 3 && ! m78.triple[0] && m78.triple[2] && std::abs (m78.barQ - 3.5) < 1e-9, "7/8 is felt 2+2+3 and lasts 3.5 quarter notes");
+            check (t78.hitsOf[1] == 2 * 2, "7/8: two snares a bar");
+            const auto m54 = Meter::make (5, 4), m128 = Meter::make (12, 8), m58 = Meter::make (5, 8);
+            check (m54.groups == 5 && m128.groups == 4 && m128.triple[3] && m58.groups == 2 && m58.triple[0] && ! m58.triple[1], "5/4, 12/8 and 5/8 groupings");
+            Drums tf; bars (5, 4, 0, true, 4, tf);
+            check (tf.hitsOf[5] == 1 && tf.hitsOf[6] == 1 && tf.hitsOf[7] == 1, "the fill rolls round the toms (5/4)");
+            // sound: the kick's energy is low, the hi-hat's high, and nothing clips or goes silent
+            {
+                // render one bar of Rock and look at the first 40 ms (kick + hat) vs a hat-only moment (the 2nd 8th)
+                Drums dd; dd.prepare (sr); std::vector<float> l ((size_t) (sr * 2.0), 0.0f), r (l.size(), 0.0f);
+                dd.process (l.data(), r.data(), (int) l.size(), 0.0, bpm, 4, 4, 0, 1.0f, false);
+                auto bandEnergy = [&] (int from, int len, double lo, double hi)
+                {
+                    double e = 0; const int bins = 64;
+                    for (int k = 0; k < bins; ++k)
+                    {
+                        const double f = lo + (hi - lo) * (k + 0.5) / bins; double re = 0, im = 0;
+                        for (int i = 0; i < len; ++i) { const double w = 0.5 - 0.5 * std::cos (k2Pi * i / len); re += l[(size_t) (from + i)] * w * std::cos (k2Pi * f * i / sr); im += l[(size_t) (from + i)] * w * std::sin (k2Pi * f * i / sr); }
+                        e += re * re + im * im;
+                    }
+                    return e;
+                };
+                const int w = (int) (0.04 * sr), hat2 = (int) (0.25 * sr);
+                const double kLow = bandEnergy (0, w, 40, 120), kMid = bandEnergy (0, w, 1000, 3000);
+                // the hat on the 2nd eighth brings highs that weren't there just before it, and little else
+                const double hHigh = bandEnergy (hat2, w / 2, 7000, 14000), hLow = bandEnergy (hat2 - w / 2 - 200, w / 2, 7000, 14000);
+                std::printf ("  practice   kick low/mid %.1f dB, highs at the hat vs before it %.1f dB\n", 10 * std::log10 (kLow / kMid), 10 * std::log10 (hHigh / (hLow + 1e-30)));
+                check (kLow > 10.0 * kMid, "the kick is mostly low end");
+                check (hHigh > 10.0 * hLow, "the hi-hat brings the highs");
+                float pk = 0; bool fin = true; double tail = 0;
+                for (size_t i = 0; i < l.size(); ++i) { fin &= std::isfinite (l[i]) && std::isfinite (r[i]); pk = std::max (pk, std::max (std::abs (l[i]), std::abs (r[i]))); }
+                for (size_t i = l.size() - 2000; i < l.size(); ++i) tail += std::abs (l[i] - r[i]);
+                check (fin && pk < 1.0f, "the kit never clips at full volume");
+                check (tail > 0.0, "the kit is in stereo (panned drums and a room)");
+            }
         }
         {
             // a 2 s 220 Hz tone as the "song"
