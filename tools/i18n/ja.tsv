@@ -546,3 +546,7 @@ Render stopped	書き出しを中止しました
 Can't write the file	ファイルを書き込めません
 The file is empty	ファイルが空です
 A render is already running	書き出し中です
+One or two harmonies that stay in key: set the key and scale, pick the intervals, and every note gets the right one.	キーに沿った1〜2声のハーモニー。キーとスケール、音程を選ぶと、どの音にも正しいハーモニーが付きます。
+Shifts everything you play, chords too: a virtual capo or down-tuning, a whammy pedal (map Pedal to an expression pedal), or a harmony.	コードも含めて弾いた音すべてをシフト。仮想カポやダウンチューニング、ワーミー (Pedalをエクスプレッションペダルに割り当て)、ハーモニーに。
+Hearing %1	検出: %1
+Voice %1: %2	ボイス%1: %2

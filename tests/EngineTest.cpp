@@ -885,6 +885,68 @@ int main (int argc, char** argv)
         failures += rf;
     }
 
+    // ---------- 9. Smart pitch: in-key harmonies, capo / whammy ----------
+    {
+        int pf = 0;
+        auto check = [&] (bool ok, const char* what) { std::printf ("  pitch %-59s %s\n", what, ok ? "OK" : "<-- FAIL"); if (! ok) ++pf; };
+        // plays a sine through the effect and returns the output's frequency (rising zero crossings over the last second)
+        auto freqOut = [&] (int type, std::array<float, 8> v, double hz, double rate = 48000.0) -> double
+        {
+            auto fx = createEffect (type); fx->prepare (rate, 256);
+            std::vector<float> L (256), R (256); Context ctx; ctx.sampleRate = rate; int64_t t = 0;
+            const int blocks = (int) (2.0 * rate / 256); int cross = 0; double first = -1, last = -1; float prev = 0;
+            for (int b = 0; b < blocks; ++b)
+            {
+                for (int i = 0; i < 256; ++i, ++t) L[(size_t) i] = R[(size_t) i] = 0.3f * (float) std::sin (k2Pi * hz * double (t) / rate);
+                fx->process (L.data(), R.data(), 256, v.data(), ctx);
+                for (int i = 0; i < 256; ++i)
+                {
+                    const double ts = double (t - 256 + i) / rate;
+                    if (ts > 1.0 && prev <= 0.0f && L[(size_t) i] > 0.0f) { if (first < 0) first = ts; last = ts; ++cross; }
+                    prev = L[(size_t) i];
+                }
+            }
+            return cross > 1 ? (cross - 1) / (last - first) : 0.0;
+        };
+        auto near = [] (double got, double want) { return std::abs (1200.0 * std::log2 (got / want)) < 25.0; };   // within 25 cents
+        const double A3 = 220.0, Cs4 = 277.18, E4 = 329.63, B3 = 246.94, Ds4 = 311.13;
+        // Smart Harmony in E major, a 3rd up, no dry
+        const std::array<float, 8> eMaj3 { 4, 0, 7, 0, 100, 0, 0, 0 };
+        double f = freqOut (FxHarmony, eMaj3, A3);  std::printf ("  pitch   E major, 3rd above A: %.1f Hz (want C# %.1f)\n", f, Cs4);
+        check (near (f, Cs4), "E major: a 3rd above A is C# (major 3rd)");
+        f = freqOut (FxHarmony, eMaj3, Cs4);        std::printf ("  pitch   E major, 3rd above C#: %.1f Hz (want E %.1f)\n", f, E4);
+        check (near (f, E4), "E major: a 3rd above C# is E (minor 3rd)");
+        f = freqOut (FxHarmony, eMaj3, B3);
+        check (near (f, Ds4), "E major: a 3rd above B is D#");
+        f = freqOut (FxHarmony, { 9, 1, 9, 0, 100, 0, 0, 0 }, A3);       // A minor, a 5th up from A: E
+        check (near (f, E4), "A minor: a 5th above A is E");
+        f = freqOut (FxHarmony, { 9, 6, 11, 0, 100, 0, 0, 0 }, A3);      // A minor pentatonic, octave up
+        check (near (f, 440.0), "an octave up is an octave up in a pentatonic scale too");
+        f = freqOut (FxHarmony, { 4, 0, 7, 0, 100, 0, 0, 0 }, A3, 96000.0);
+        check (near (f, Cs4), "96 kHz: same harmony");
+        f = freqOut (FxHarmony, { 4, 0, 0, 0, 100, 100, 100, 0 }, A3);   // voices off, dry only
+        check (near (f, A3), "with both voices off only the dry plays");
+        // Capo / Whammy
+        f = freqOut (FxCapo, { -2, 0, 0, 0, 50, 50, 20000, 0 }, A3);
+        check (near (f, 196.0), "Capo -2: A becomes G");
+        f = freqOut (FxCapo, { 12, 0, 1, 100, 0, 50, 20000, 0 }, A3);
+        check (near (f, 440.0), "Whammy, pedal toe down: up an octave");
+        {
+            auto fx = createEffect (FxCapo); fx->prepare (sr, 256);
+            std::array<float, 8> v { 12, 0, 1, 0, 0, 50, 20000, 0 };
+            std::vector<float> L (256), R (256), in (256); Context ctx; ctx.sampleRate = sr; Rng g; bool same = true;
+            for (int b = 0; b < 40; ++b)
+            {
+                for (int i = 0; i < 256; ++i) in[(size_t) i] = L[(size_t) i] = R[(size_t) i] = 0.2f * g.bi();
+                fx->process (L.data(), R.data(), 256, v.data(), ctx);
+                if (b > 4) for (int i = 0; i < 256; ++i) same &= L[(size_t) i] == in[(size_t) i];
+            }
+            check (same, "Whammy, pedal heel down: the sound is untouched");
+        }
+        std::printf ("smart pitch: %s\n", pf ? "FAILED" : "all OK");
+        failures += pf;
+    }
+
     std::printf ("\n%s (%d failures)\n", failures ? "FAILED" : "ALL OK", failures);
     return failures ? 1 : 0;
 }

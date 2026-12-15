@@ -1636,6 +1636,38 @@ int main (int argc, char** argv)
         CHECK (fin, "DI / reamp audio stays finite");
     }
 
+    // 30. v2.10: Smart Harmony (hears the note, shows it on the card) and Capo / Whammy
+    {
+        OmniChainProcessor q; q.setPlayConfigDetails (2, 2, sr, bs); q.prepareToPlay (sr, bs);
+        for (int sl = 0; sl < 8; ++sl) q.setSlotType (sl, sl == 0 ? oc::FxHarmony : (sl == 1 ? oc::FxCapo : oc::FxNone), true);
+        q.engine.service(); bool fin = true; runAudio (q, 4, bs, 2, sr, fin); q.engine.service();
+        const auto& ci = oc::getInfo (oc::FxCapo);
+        q.param (0, "p1")->setValueNotifyingHost (oc::paramToNorm (oc::getInfo (oc::FxHarmony).params[0], 2.0f));   // key of D
+        q.param (1, "p3")->setValueNotifyingHost (oc::paramToNorm (ci.params[2], 1.0f));      // Whammy
+        q.param (1, "p1")->setValueNotifyingHost (oc::paramToNorm (ci.params[0], 12.0f));
+        q.param (1, "p4")->setValueNotifyingHost (oc::paramToNorm (ci.params[3], 0.0f));
+        runAudio (q, (int) (0.4 * sr / bs), bs, 2, sr, fin);
+        const float heard = q.engine.getSlotStatus (0, 0);
+        std::printf ("smart harmony hears MIDI note %.2f (the test signal is D3 = 50)\n", heard);
+        CHECK (std::abs (heard - 50.0f) < 0.5f, "Smart Harmony hears the note played");
+        CHECK (std::abs (q.engine.getSlotStatus (0, 1) - 4.0f) < 0.01f, "in D major a 3rd above D is F# (+4)");
+        CHECK (q.describeMidiTarget ("s2.p4").contains ("Pedal"), "the whammy pedal can be mapped to an expression pedal");
+        q.currentPresetName = "Smart pitch"; q.markClean();
+        for (int lang = 0; lang < 2; ++lang)
+        {
+            if (lang == 1) oc_i18n::set (oc_i18n::Japanese);
+            std::unique_ptr<AudioProcessorEditor> ed (q.createEditor());
+            ed->setVisible (true);
+            for (int i = 0; i < 4; ++i) { runAudio (q, 6, bs, 2, sr, fin); MessageManager::getInstance()->runDispatchLoopUntil (40); }
+            auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
+            File f (outDir + (lang ? "/omnichain_v210_pitch_ja.png" : "/omnichain_v210_pitch.png")); f.deleteFile(); FileOutputStream os (f); PNGImageFormat().writeImageToStream (img, os);
+            std::printf ("wrote %s\n", f.getFullPathName().toRawUTF8());
+            ed.reset();
+            if (lang == 1) oc_i18n::set (oc_i18n::English);
+        }
+        CHECK (fin, "smart pitch audio stays finite");
+    }
+
     std::printf ("\n%s (%d failures)\n", failures ? "FAILED" : "ALL HOST TESTS OK", failures);
     return failures ? 1 : 0;
 }
