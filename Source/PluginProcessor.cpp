@@ -210,17 +210,28 @@ void OmniChainProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& m
 
     oc::Context ctx;
     ctx.sampleRate = getSampleRate();
-    bool hostTempo = false, hostPpq = false;
+    bool hostTempo = false, hostPpq = false, hostMeter = false;
     if (auto* ph = getPlayHead())
         if (auto pos = ph->getPosition())
         {
             if (auto b = pos->getBpm()) { ctx.bpm = *b; hostTempo = true; }
             if (auto p = pos->getPpqPosition()) { ctx.ppq = *p; hostPpq = true; }
             if (auto ts = pos->getTimeSignature(); ts.hasValue() && ts->numerator > 0 && ts->denominator > 0)
+            {
                 ctx.beatsPerBar = jlimit (1.0, 32.0, ts->numerator * 4.0 / ts->denominator);
+                ctx.meterNum = jlimit (1, 32, ts->numerator); ctx.meterDen = ts->denominator;
+                hostMeter = true;
+            }
             ctx.playing = pos->getIsPlaying();
         }
     if (! hostTempo) ctx.bpm = jlimit (30.0, 300.0, (double) hostlessBpm.load());
+    if (! hostMeter)
+    {
+        // no time signature from a host (the app): our own, chosen in the Practice view
+        ctx.meterNum = jlimit (1, 32, timeSigNum.load (std::memory_order_relaxed));
+        ctx.meterDen = timeSigDen.load (std::memory_order_relaxed) >= 8 ? 8 : 4;
+        ctx.beatsPerBar = oc::practice::Meter::make (ctx.meterNum, ctx.meterDen).barQ;
+    }
     // beat clock: the DAW's position while it plays, else our own (so the looper's quantize and the metronome agree)
     const bool dawRolling = ctx.playing && hostPpq;
     const bool metro = metronomeOn.load (std::memory_order_relaxed);
@@ -349,17 +360,21 @@ void OmniChainProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& m
     {
         const float vol = metronomeVol.load() * 0.5f;
         const float decay = std::exp (-1.0f / (0.018f * (float) ctx.sampleRate));
-        const int bpb = jmax (1, roundToInt (ctx.beatsPerBar));
+        const auto meter = oc::practice::Meter::make (ctx.meterNum, ctx.meterDen);
         for (int i = 0; i < n; ++i)
         {
-            // a click on every beat of the beat clock, the first of each bar higher
+            // a click on every beat of the time signature (each quarter in x/4, each group of eighths in x/8),
+            // the first of each bar higher
             const double b = blockBeat + i * beatsPerSample;
-            const int64 bi = (int64) std::floor (b + 1.0e-9);
+            const int64 bar = (int64) std::floor ((b + 1.0e-9) / meter.barQ);
+            const double inBar = jmax (0.0, b - (double) bar * meter.barQ);
+            const int gi = meter.groupAt (inBar);
+            const int64 bi = bar * 64 + gi;
             if (bi != metroLastBeat)
             {
-                if (metroWasOn || b - (double) bi < 2.0 * beatsPerSample)
+                if (metroWasOn || inBar - meter.start[gi] < 2.0 * beatsPerSample)
                 {
-                    clickEnv = 1.0f; clickPhase = 0.0f; clickFreq = ((bi % bpb) + bpb) % bpb == 0 ? 2000.0f : 1400.0f;
+                    clickEnv = 1.0f; clickPhase = 0.0f; clickFreq = gi == 0 ? 2000.0f : 1400.0f;
                 }
                 metroLastBeat = bi;
             }
@@ -422,6 +437,7 @@ void OmniChainProcessor::getStateInformation (MemoryBlock& destData)
     state.setProperty ("drumStyle", drumStyle.load(), nullptr);
     state.setProperty ("drumVol", drumVol.load(), nullptr);
     state.setProperty ("drumFills", drumFills.load(), nullptr);
+    state.setProperty ("timeSig", String (timeSigNum.load()) + "/" + String (timeSigDen.load()), nullptr);
     for (int sl = 0; sl < oc::kNumSlots; ++sl)
     {
         // Looper settings: "index=value" pairs for the ones not at their default
@@ -463,6 +479,11 @@ void OmniChainProcessor::setStateInformation (const void* data, int sizeInBytes)
             drumStyle = jlimit (0, oc::practice::kNumStyles - 1, (int) apvts.state.getProperty ("drumStyle", 0));
             drumVol = (float) (double) apvts.state.getProperty ("drumVol", 0.6);
             drumFills = (bool) apvts.state.getProperty ("drumFills", true);
+            {
+                const auto ts = apvts.state.getProperty ("timeSig", "4/4").toString();
+                const int tn = ts.upToFirstOccurrenceOf ("/", false, false).getIntValue(), td = ts.fromFirstOccurrenceOf ("/", false, false).getIntValue();
+                timeSigNum = tn >= 1 && tn <= 32 ? tn : 4; timeSigDen = td >= 8 ? 8 : 4;
+            }
             loadLoopOpts (apvts.state);
             pushAllToneMatch();
             pushRoutingToEngine();
@@ -2354,6 +2375,25 @@ StringArray OmniChainProcessor::drumStyleNames()
     return { "Rock", "Pop 16ths", "Funk", "Shuffle", "Metal", "Half-time", "Disco", "Reggae" };
 }
 
+StringArray OmniChainProcessor::timeSigNames()
+{
+    return { "4/4", "3/4", "2/4", "5/4", "6/4", "7/4", "6/8", "9/8", "12/8", "5/8", "7/8" };
+}
+
+int OmniChainProcessor::timeSigIndex() const
+{
+    const auto names = timeSigNames();
+    return names.indexOf (String (timeSigNum.load()) + "/" + String (timeSigDen.load()));
+}
+
+void OmniChainProcessor::setTimeSig (int index)
+{
+    const auto names = timeSigNames();
+    if (! isPositiveAndBelow (index, names.size())) return;
+    timeSigNum = names[index].upToFirstOccurrenceOf ("/", false, false).getIntValue();
+    timeSigDen = names[index].fromFirstOccurrenceOf ("/", false, false).getIntValue();
+}
+
 void OmniChainProcessor::mixPractice (AudioBuffer<float>& buffer, int n, int numOut, double blockBeat, const oc::Context& ctx, bool)
 {
     if (const double sk = backingSeek.exchange (-1.0); sk >= 0.0 && backingRate > 0.0)
@@ -2380,7 +2420,7 @@ void OmniChainProcessor::mixPractice (AudioBuffer<float>& buffer, int n, int num
         const int m = jmin (n - done, diScratch.getNumSamples());
         diScratch.clear (0, 0, m); diScratch.clear (1, 0, m);
         float* pl = diScratch.getWritePointer (0); float* pr = diScratch.getWritePointer (1);
-        if (dOn) drums.process (pl, pr, m, blockBeat + done * beatsPerSample, ctx.bpm, ctx.beatsPerBar, style, dv, fills);
+        if (dOn) drums.process (pl, pr, m, blockBeat + done * beatsPerSample, ctx.bpm, ctx.meterNum, ctx.meterDen, style, dv, fills);
         if (bb != nullptr)
         {
             const float* src[2] = { bb->getReadPointer (0), bb->getReadPointer (bb->getNumChannels() > 1 ? 1 : 0) };

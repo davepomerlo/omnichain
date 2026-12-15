@@ -268,6 +268,11 @@ public:
     std::atomic<int> drumStyle { 0 };
     std::atomic<float> drumVol { 0.6f };
     static juce::StringArray drumStyleNames();
+    // the app's time signature (a DAW's own wins in the plugin): drums, metronome and the looper's bars follow it
+    std::atomic<int> timeSigNum { 4 }, timeSigDen { 4 };
+    static juce::StringArray timeSigNames();
+    int timeSigIndex() const;           // in timeSigNames(), -1 if none
+    void setTimeSig (int index);
     bool loadBacking (const juce::File& f, juce::String& error);
     void unloadBacking();
     bool hasBacking() const { return backingActive.load() != nullptr; }

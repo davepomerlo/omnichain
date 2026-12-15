@@ -1750,12 +1750,13 @@ int main (int argc, char** argv)
         for (int i = 0; i < 4; ++i) MessageManager::getInstance()->runDispatchLoopUntil (30);
         CHECK (! q.backingPlaying.load() && q.getBackingSeconds() < 0.1, "the song stops at its end");
         // drum settings are kept, the song isn't part of the sound
-        q.drumStyle = 3; q.drumVol = 0.4f; q.drumFills = false;
+        q.drumStyle = 3; q.drumVol = 0.4f; q.drumFills = false; q.setTimeSig (OmniChainProcessor::timeSigNames().indexOf ("7/8"));
         MemoryBlock mb; q.getStateInformation (mb);
         {
             OmniChainProcessor r; r.setPlayConfigDetails (2, 2, sr, bs); r.prepareToPlay (sr, bs);
             r.setStateInformation (mb.getData(), (int) mb.getSize());
             CHECK (r.drumStyle.load() == 3 && std::abs (r.drumVol.load() - 0.4f) < 1e-3f && ! r.drumFills.load() && ! r.drumsOn.load(), "drum settings are remembered (drums start off)");
+            CHECK (r.timeSigNum.load() == 7 && r.timeSigDen.load() == 8, "the time signature is remembered");
         }
         // the Practice view (app), with a section marked
         q.backingA = 0.8; q.backingB = 1.9; q.backingLoop = true; q.seekBacking (1.2); q.drumsOn = true; q.drumStyle = 1; q.backingPlaying = true;

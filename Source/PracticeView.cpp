@@ -36,6 +36,10 @@ PracticeView::PracticeView (OmniChainProcessor& p) : proc (p)
     style.onChange = [this] { proc.drumStyle = jmax (0, style.getSelectedItemIndex()); };
     style.setTooltip ("Drum style");
     addAndMakeVisible (style);
+    timeSig.addItemList (OmniChainProcessor::timeSigNames(), 1);
+    timeSig.onChange = [this] { proc.setTimeSig (timeSig.getSelectedItemIndex()); };
+    timeSig.setTooltip ("Time signature: the drums, the metronome and the looper's bars follow it");
+    addAndMakeVisible (timeSig);
 
     auto setup = [this] (Slider& s, Label& l, const char* name, double lo, double hi, double step, const char* tip)
     {
@@ -94,6 +98,7 @@ void PracticeView::refresh()
     drumsBtn.setToggleState (proc.drumsOn.load(), dontSendNotification);
     fillsBtn.setToggleState (proc.drumFills.load(), dontSendNotification);
     style.setSelectedItemIndex (proc.drumStyle.load(), dontSendNotification);
+    timeSig.setSelectedItemIndex (proc.timeSigIndex(), dontSendNotification);
     if (! tempo.isMouseButtonDown()) tempo.setValue (proc.hostlessBpm.load(), dontSendNotification);
     drumVol.setValue (proc.drumVol.load(), dontSendNotification);
     speed.setValue (roundToInt (proc.backingSpeed.load() * 100.0f), dontSendNotification);
@@ -201,9 +206,10 @@ void PracticeView::resized()
         d.removeFromTop (24);
         auto row = d.removeFromTop (34);
         drumsBtn.setBounds (row.removeFromLeft (110)); row.removeFromLeft (10);
-        style.setBounds (row.removeFromLeft (170).reduced (0, 3)); row.removeFromLeft (10);
-        fillsBtn.setBounds (row.removeFromLeft (64).reduced (0, 4)); row.removeFromLeft (24);
-        tempoL.setBounds (row.removeFromLeft (60)); tempo.setBounds (row.removeFromLeft (300)); row.removeFromLeft (24);
+        style.setBounds (row.removeFromLeft (150).reduced (0, 3)); row.removeFromLeft (8);
+        timeSig.setBounds (row.removeFromLeft (78).reduced (0, 3)); row.removeFromLeft (8);
+        fillsBtn.setBounds (row.removeFromLeft (64).reduced (0, 4)); row.removeFromLeft (20);
+        tempoL.setBounds (row.removeFromLeft (60)); tempo.setBounds (row.removeFromLeft (250)); row.removeFromLeft (20);
         drumVolL.setBounds (row.removeFromLeft (64)); drumVol.setBounds (row.removeFromLeft (240));
     }
     r.removeFromTop (12);
