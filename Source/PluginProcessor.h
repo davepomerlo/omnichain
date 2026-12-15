@@ -107,6 +107,8 @@ public:
     static juce::Array<juce::File> importToneFiles (const juce::Array<juce::File>& files, bool nam);   // .nam / .wav / .zip
     // offline-first downloads inbox: new captures / IRs you downloaded by hand (Downloads folder by default)
     static juce::File getInboxFolder();
+    // preset packs (v2.10): a NAM capture or IR with this file name in your folders or the factory library, or {}
+    static juce::File findResourceByName (const juce::String& fileName, bool nam);
     static void setInboxFolder (const juce::File& dir);
     static juce::Array<juce::File> findNewDownloads();
     static void markDownloadsSeen (const juce::Array<juce::File>& files);

@@ -625,3 +625,25 @@ Theme	テーマ
 Standard shape	標準の形
 Wide (16:9)	ワイド (16:9)
 Full width (21:9)	ウルトラワイド (21:9)
+Export a preset pack...	プリセットパックを書き出す...
+Import a preset pack...	プリセットパックを読み込む...
+Export a preset pack	プリセットパックの書き出し
+Import a preset pack	プリセットパックの読み込み
+Export...	書き出す...
+Pack name	パック名
+Your name (optional)	作者名 (任意)
+Notes (optional)	メモ (任意)
+IRs go in the pack. NAM captures are only linked by file name, so whoever installs it needs the same captures (OmniChain finds them in their folders). IRs from TONE3000 are linked the same way.	IRはパックに含まれます。NAMキャプチャはファイル名でリンクされるだけなので、読み込む人も同じキャプチャが必要です (OmniChainがフォルダから探します)。TONE3000のIRも同様にリンクされます。
+Save some presets first: packs are made from your own presets.	先にプリセットを保存してください。パックは自分のプリセットから作られます。
+Presets in the pack: %1	パックに入れるプリセット: %1
+Save the preset pack	プリセットパックを保存
+%1 presets and %2 IRs saved in the pack.	プリセット %1 個とIR %2 個をパックに保存しました。
+Linked by name, not included:	ファイル名でリンク (含まれていません):
+Installed %1 presets and %2 IRs from "%3".	「%3」からプリセット %1 個とIR %2 個をインストールしました。
+By %1	作者: %1
+These files aren't on this computer yet. Put them in Documents/OmniChain NAM Models (or OmniChain IRs) and the presets will find them:	次のファイルはまだこのコンピューターにありません。書類/OmniChain NAM Models (または OmniChain IRs) に入れると、プリセットが見つけます:
+This isn't an OmniChain preset pack.	これはOmniChainのプリセットパックではありません。
+This pack needs a newer OmniChain.	このパックには新しいバージョンのOmniChainが必要です。
+The pack has no presets in it.	パックにプリセットが入っていません。
+No presets to put in the pack.	パックに入れるプリセットがありません。
+Can't write the pack file.	パックファイルを書き込めません。

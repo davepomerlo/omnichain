@@ -3,6 +3,7 @@
 #include "../Source/PluginProcessor.h"
 #include "../Source/PluginEditor.h"
 #include "../Source/I18n.h"
+#include "../Source/PresetPack.h"
 
 using namespace juce;
 
@@ -1910,6 +1911,85 @@ int main (int argc, char** argv)
         }
         q.selectSnapshot (0);
         CHECK (fin, "audio stays finite");
+    }
+
+    // 34. v2.10: preset packs (IRs travel in the pack, NAM captures and TONE3000 files only by name, hostile packs)
+    if (namPath.isNotEmpty())
+    {
+        const File root = File::getSpecialLocation (File::tempDirectory).getChildFile ("omnichain pack test");
+        root.deleteRecursively(); root.createDirectory();
+        auto writeIr = [] (const File& f, float decay)
+        {
+            f.getParentDirectory().createDirectory();
+            std::unique_ptr<AudioFormatWriter> w (WavAudioFormat().createWriterFor (new FileOutputStream (f), 48000.0, 1, 24, {}, 0));
+            AudioBuffer<float> b (1, 4800); Random rng (7);
+            for (int i = 0; i < 4800; ++i) b.setSample (0, i, (i == 0 ? 1.0f : 0.3f * (rng.nextFloat() * 2 - 1)) * std::exp (-i / decay));
+            w->writeFromAudioSampleBuffer (b, 0, 4800);
+        };
+        const File room = root.getChildFile ("my irs/Room.wav"), t3k = root.getChildFile ("t3k/TONE3000/Some Cab/T3K Cab.wav");
+        writeIr (room, 600.0f); writeIr (t3k, 300.0f);
+        const File cap = root.getChildFile ("nams/My Capture.nam");
+        cap.getParentDirectory().createDirectory(); File (namPath).copyFileTo (cap);
+        CHECK (oc_pack::isTone3000File (t3k) && ! oc_pack::isTone3000File (room), "TONE3000 files are recognised");
+        const File srcPresets = root.getChildFile ("presets A"); srcPresets.createDirectory();
+        {
+            OmniChainProcessor q; q.setPlayConfigDetails (2, 2, sr, bs); q.prepareToPlay (sr, bs);
+            for (int sl = 0; sl < 8; ++sl) q.setSlotType (sl, oc::FxNone, true);
+            CHECK (q.loadSlotFile (0, cap) && q.loadSlotFile (1, room) && q.loadSlotFile (2, t3k), "load a capture and two IRs");
+            q.engine.service();
+            q.savePresetFile (srcPresets.getChildFile ("Pack Lead.ocpreset"));
+            q.setSlotType (0, oc::FxNone, true); q.setSlotType (2, oc::FxNone, true); q.engine.service();
+            q.savePresetFile (srcPresets.getChildFile ("Pack Rhythm.ocpreset"));
+        }
+        const File packFile = root.getChildFile ("Test Pack.ocpack");
+        const auto ex = oc_pack::exportPack (srcPresets.findChildFiles (File::findFiles, false, "*.ocpreset"), { "Test Pack", "Tester", "Two presets." }, packFile);
+        std::printf ("pack: %d presets, %d IRs, linked: %s\n", ex.presets, ex.irsIncluded, ex.linkedByName.joinIntoString (", ").toRawUTF8());
+        CHECK (ex.ok && ex.presets == 2 && ex.irsIncluded == 1 && ex.linkedByName.contains ("My Capture.nam") && ex.linkedByName.contains ("T3K Cab.wav"),
+               "export: the IR goes in once, the capture and the TONE3000 IR are linked by name");
+        {
+            ZipFile z (packFile); bool anyNam = false, anyT3k = false, anyPath = false;
+            for (int i = 0; i < z.getNumEntries(); ++i)
+            {
+                const auto n = z.getEntry (i)->filename;
+                anyNam |= n.endsWithIgnoreCase (".nam"); anyT3k |= n.contains ("T3K");
+                if (n.endsWith (".ocpreset")) { std::unique_ptr<InputStream> in (z.createStreamForEntry (i)); anyPath |= in->readEntireStreamAsString().contains (root.getFullPathName()); }
+            }
+            CHECK (! anyNam && ! anyT3k && ! anyPath, "no captures, no TONE3000 files and no paths from this computer in the pack");
+        }
+        const File dstPresets = root.getChildFile ("presets B"), irB = root.getChildFile ("irs B"), namB = root.getChildFile ("nams B");
+        auto finder = [&] (const String& n, bool nam) { const File f = (nam ? cap.getParentDirectory() : irB).getChildFile (n); return f.existsAsFile() ? f : File(); };
+        const auto im = oc_pack::importPack (packFile, dstPresets, irB, namB, finder);
+        std::printf ("installed %s; %d IRs; found %s; missing %s\n", im.installed.joinIntoString (", ").toRawUTF8(), im.irsInstalled,
+                     im.found.joinIntoString (", ").toRawUTF8(), im.missing.joinIntoString (", ").toRawUTF8());
+        CHECK (im.ok && im.installed.size() == 2 && im.irsInstalled == 1 && im.info.author == "Tester" && im.found.contains ("My Capture.nam") && im.missing.contains ("T3K Cab.wav"),
+               "import: presets and IR installed, the capture found by name, the missing file listed");
+        {
+            OmniChainProcessor r; r.setPlayConfigDetails (2, 2, sr, bs); r.prepareToPlay (sr, bs);
+            CHECK (r.loadPresetFile (dstPresets.getChildFile ("Pack Lead.ocpreset")), "load an installed preset");
+            r.engine.service(); bool fin = true; runAudio (r, 8, bs, 2, sr, fin);
+            CHECK (r.getSlotFile (1) == irB.getChildFile ("Packs/Test Pack/Room.wav") && r.getSlotFile (1).existsAsFile() && r.getSlotFile (0) == cap
+                   && r.getSlotFile (2) == irB.getChildFile ("T3K Cab.wav") && fin, "the installed preset uses the installed IR and your own capture");
+        }
+        const auto again = oc_pack::importPack (packFile, dstPresets, irB, namB, finder);
+        CHECK (again.ok && again.installed.contains ("Pack Lead (Test Pack)"), "installing twice keeps both (renamed)");
+        // hostile packs: no escaping the folders, no non-packs, no huge entries
+        {
+            const File evil = root.getChildFile ("evil.ocpack");
+            ZipFile::Builder zb;
+            const String px = "<OmniChainPack format=\"1\" name=\"../../Evil\"/>";
+            zb.addEntry (new MemoryInputStream (MemoryBlock (px.toRawUTF8(), px.getNumBytesAsUTF8()), true), 9, "pack.xml", Time());
+            zb.addFile (room, 9, "IRs/../../../escape.wav");
+            zb.addFile (srcPresets.getChildFile ("Pack Rhythm.ocpreset"), 9, "Presets/../../escape.ocpreset");
+            { FileOutputStream os (evil); zb.writeToStream (os, nullptr); }
+            const auto ev = oc_pack::importPack (evil, dstPresets, irB, namB, finder);
+            const bool escaped = root.getChildFile ("escape.wav").exists() || root.getChildFile ("escape.ocpreset").exists() || root.getParentDirectory().getChildFile ("escape.wav").exists();
+            std::printf ("hostile pack: %s, installed %s\n", ev.ok ? "ok" : ev.error.toRawUTF8(), ev.installed.joinIntoString (", ").toRawUTF8());
+            CHECK (ev.ok && ! escaped && irB.getChildFile ("Packs/Evil/escape.wav").existsAsFile() && dstPresets.getChildFile ("escape.ocpreset").existsAsFile(),
+                   "file names in a pack can't escape its folders");
+            const auto bad = oc_pack::importPack (srcPresets.getChildFile ("Pack Rhythm.ocpreset"), dstPresets, irB, namB, finder);
+            CHECK (! bad.ok, "something that isn't a pack is refused");
+        }
+        root.deleteRecursively();
     }
 
     std::printf ("\n%s (%d failures)\n", failures ? "FAILED" : "ALL HOST TESTS OK", failures);

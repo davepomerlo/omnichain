@@ -1320,6 +1320,20 @@ File OmniChainProcessor::resolveLibraryFile (const File& saved)
     return saved;
 }
 
+File OmniChainProcessor::findResourceByName (const String& fileName, bool nam)
+{
+    if (fileName.isEmpty()) return {};
+    Array<File> roots { getContentFolder (nam), getContentFolder (! nam) };
+    if (auto lib = getLibraryFolder(); lib.isDirectory()) roots.add (lib);
+    for (const auto& r : roots)
+    {
+        if (r.getChildFile (fileName).existsAsFile()) return r.getChildFile (fileName);
+        for (const auto& f : r.findChildFiles (File::findFiles, true, fileName)) if (f.getFileName().equalsIgnoreCase (fileName)) return f;
+    }
+    if (auto in = getInboxFolder().getChildFile (fileName); in.existsAsFile()) return in;    // Downloads: top level only
+    return {};
+}
+
 File OmniChainProcessor::getContentFolder (bool nam)
 {
     auto f = File::getSpecialLocation (File::userDocumentsDirectory).getChildFile (nam ? "OmniChain NAM Models" : "OmniChain IRs");
