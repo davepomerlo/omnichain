@@ -79,7 +79,7 @@ class OmniChainPanel;
 // right-click menu for MIDI learn (standalone app only); target as in MidiMap ("s3.byp", "s3.p2", "preset.next"...)
 void enableMidiLearn (OmniChainProcessor& proc, std::function<void()>& hook, juce::String target);
 // the MIDI mappings menu; openMidiDevices = nullptr hides the "MIDI devices" item (plugins: the host picks the devices)
-void showMidiMenu (OmniChainProcessor& proc, juce::Component* target, std::function<void()> openMidiDevices);
+void showMidiMenu (OmniChainProcessor& proc, juce::Component* target, std::function<void()> openMidiDevices, std::function<void()> openLayout = nullptr);
 // right-click menu for an effect knob: modulation (Mod 1-4) and, in the standalone app, MIDI learn
 void enableKnobMenu (OmniChainProcessor& proc, std::function<void()>& hook, int slot, int knob);
 
@@ -270,6 +270,40 @@ private:
     juce::TextEditor name, author, notes;
     juce::Label nameL, authorL, notesL, info;
     juce::TextButton allBtn { "All" }, noneBtn { "None" }, exportBtn { "Export..." }, cancelBtn { "Cancel" };
+};
+
+// Foot controller (v2.10): draw your MIDI foot controller (switches and expression pedals), give each one a job and
+// learn it by pressing it; how Program Change messages are used (preset order, your own list, snapshots); MIDI clock
+class MidiLayoutView : public juce::Component, private juce::Timer
+{
+public:
+    explicit MidiLayoutView (OmniChainProcessor& p);
+    void paint (juce::Graphics&) override;
+    void resized() override;
+    void mouseUp (const juce::MouseEvent&) override;
+    void visibilityChanged() override { if (isVisible()) { refresh(); startTimerHz (15); } else stopTimer(); }
+    std::function<void()> onClose;
+    void refresh();
+    void assign (int control, const juce::String& target);   // control: switches first, then pedals
+    juce::Rectangle<int> controlBounds (int control) const { return isPositiveAndBelow (control, (int) controlR.size()) ? controlR[(size_t) control] : juce::Rectangle<int>(); }
+private:
+    void timerCallback() override;
+    void showSwitchMenu (int control);
+    void rebuildPcRows();
+    int numControls() const;
+    juce::String targetOf (int control) const;
+    OmniChainProcessor& proc;
+    juce::TextButton closeBtn { "Close" }, addPc { "Add" };
+    juce::ToggleButton clockBtn { "Follow MIDI clock" };
+    juce::ComboBox switches, pedals, pcMode;
+    juce::Label switchesL, pedalsL, pcModeL, lastL;
+    juce::Rectangle<int> header, boardR, pcR;
+    std::vector<juce::Rectangle<int>> controlR;
+    struct PcRow : juce::Component { juce::ComboBox bank, pc, preset; juce::TextButton remove { "x" }; int key = 0; };
+    juce::OwnedArray<PcRow> pcRows;
+    juce::Component pcList;
+    juce::Viewport pcView;
+    juce::String shownSig;
 };
 
 // A button that reports press and release (for momentary actions like the delay's Twist)
@@ -553,6 +587,8 @@ private:
     juce::String note; double noteUntil = 0; int shownRender = 0;
     void showRecordingsMenu();
     void pickDI (bool render);
+public:
+    std::function<void()> onOpenMidiLayout;
 };
 
 // Everything you see, laid out at a fixed design size; OmniChainEditor scales it to any window size.
@@ -628,6 +664,7 @@ private:
     PracticeView practice { proc };
     MeterView meters { proc };
     StageView stage { proc };
+    MidiLayoutView midiLayout { proc };
     juce::TextButton stageBtn { "Stage" };
     juce::TextButton metersBtn { "Meters" };
     juce::TextButton practiceBtn { "Practice" };
@@ -637,6 +674,8 @@ public:
     PracticeView& getPracticeView() { return practice; }
     MeterView& getMeterView() { return meters; }
     StageView& getStageView() { return stage; }
+    MidiLayoutView& getMidiLayoutView() { return midiLayout; }
+    void showMidiLayout (bool show) { midiLayout.setVisible (show); if (show) midiLayout.toFront (true); }
     void showStage (bool show) { stage.setVisible (show); if (show) stage.toFront (true); }
     void showMeters (bool show) { meters.setVisible (show); if (show) meters.toFront (true); }
     void showPractice (bool show);

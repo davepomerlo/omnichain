@@ -137,6 +137,9 @@ public:
     void saveMidiMap();
     void loadMidiMap();
     void handleMidiEvents();                      // message thread
+    bool loadPresetByName (const juce::String& name);   // factory or yours
+    bool isFollowingClock() const;                // MIDI clock is coming in and sets the tempo
+    double getClockBpm() const { return clockBpm.load(); }
     void stepPreset (int delta);                  // next / previous in the preset list (factory, then yours)
     void tapTempo (double nowMs);
     static juce::String getGlobalSetting (const juce::String& key);
@@ -370,6 +373,10 @@ private:
     struct Renderer;
     std::unique_ptr<Renderer> renderer;
     oc::practice::Drums drums;
+    // MIDI clock in (audio thread): 24 ticks a beat, averaged over two beats
+    std::atomic<double> clockBpm { 0.0 }, clockAge { 1.0e9 };
+    juce::int64 clockSamples = 0, clockLastTick = -1;
+    double clockIntervals[48] = {}; int clockN = 0, clockW = 0;
     oc::meter::Loudness loud;
     oc::meter::Scope scope;
     std::atomic<bool> loudReset { false };

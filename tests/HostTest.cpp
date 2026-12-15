@@ -1992,6 +1992,103 @@ int main (int argc, char** argv)
         root.deleteRecursively();
     }
 
+    // 35. v2.10: deeper MIDI (program change list with banks, PC to snapshots, MIDI clock, the foot controller layout)
+    {
+        AudioProcessor::setTypeOfNextNewPlugin (AudioProcessor::wrapperType_Standalone);
+        OmniChainProcessor q;
+        AudioProcessor::setTypeOfNextNewPlugin (AudioProcessor::wrapperType_Undefined);
+        q.setPlayConfigDetails (2, 2, sr, bs); q.prepareToPlay (sr, bs);
+        const String savedMap = q.midiMap.toXmlString();
+        bool fin = true;
+        auto send = [&] (std::vector<MidiMessage> msgs)
+        {
+            AudioBuffer<float> b (2, bs); b.clear(); MidiBuffer m;
+            int pos = 0; for (auto& x : msgs) m.addEvent (x, pos++);
+            q.processBlock (b, m);
+            for (int i = 0; i < 3; ++i) MessageManager::getInstance()->runDispatchLoopUntil (15);
+            q.handleMidiEvents();
+        };
+        q.midiMap.bindings.clear();
+        q.midiMap.programChangeSelectsPresets = true;
+        q.midiMap.pcMode = MidiMap::PcMyList;
+        q.midiMap.pcList.clear();
+        q.midiMap.pcList[1 * 128 + 4] = "Heavy: Singing Lead";
+        q.midiMap.pcList[4] = "Singing Lead";
+        send ({ MidiMessage::controllerEvent (1, 0, 1), MidiMessage::programChange (1, 4) });
+        CHECK (q.currentPresetName == "Heavy: Singing Lead", "Bank 1 + PC 5 picks the preset on my list");
+        send ({ MidiMessage::controllerEvent (1, 0, 0), MidiMessage::programChange (1, 4) });
+        CHECK (q.currentPresetName == "Singing Lead", "Bank 0 + PC 5 picks another");
+        q.midiMap.pcMode = MidiMap::PcSnapshots;
+        send ({ MidiMessage::programChange (1, 2) });
+        for (int i = 0; i < 4; ++i) { runAudio (q, 2, bs, 2, sr, fin); MessageManager::getInstance()->runDispatchLoopUntil (30); }
+        CHECK (q.activeSnap == 2, "PC 3 picks snapshot 3");
+        q.selectSnapshot (0);
+        // MIDI clock at 100 BPM (24 ticks a beat): the app's tempo follows
+        q.midiMap.followClock = true;
+        {
+            const double tick = 60.0 / 100.0 / 24.0 * sr;
+            double next = 0.0; int64 t0 = 0;
+            for (int k = 0; k < (int) (3.0 * sr / bs); ++k)
+            {
+                AudioBuffer<float> b (2, bs); b.clear(); MidiBuffer m;
+                if (k == 0) m.addEvent (MidiMessage::midiStart(), 0);
+                while (next < (double) (t0 + bs)) { m.addEvent (MidiMessage::midiClock(), (int) (next - (double) t0)); next += tick; }
+                q.processBlock (b, m);
+                t0 += bs;
+            }
+            q.handleMidiEvents();
+            std::printf ("MIDI clock at 100 BPM: measured %.3f, app tempo %.2f\n", q.getClockBpm(), q.hostlessBpm.load());
+            CHECK (std::abs (q.getClockBpm() - 100.0) < 0.2 && std::abs (q.hostlessBpm.load() - 100.0f) < 0.15f && q.isFollowingClock(), "the app's tempo follows MIDI clock");
+            runAudio (q, (int) (1.0 * sr / bs), bs, 2, sr, fin);
+            CHECK (! q.isFollowingClock(), "when the clock stops, the tempo is yours again");
+        }
+        // the layout: give switch 1 a job, learn it by pressing it, then it works
+        q.midiMap.pcMode = MidiMap::PcPresetOrder;
+        q.midiMap.layoutSwitches = 6; q.midiMap.layoutPedals = 1;
+        for (int lang = 0; lang < 2; ++lang)
+        {
+            if (lang == 1) oc_i18n::set (oc_i18n::Japanese);
+            std::unique_ptr<AudioProcessorEditor> ed (q.createEditor());
+            ed->setVisible (true);
+            OmniChainPanel* pn = nullptr;
+            for (int i = 0; i < ed->getNumChildComponents() && pn == nullptr; ++i) pn = dynamic_cast<OmniChainPanel*> (ed->getChildComponent (i));
+            if (pn == nullptr) { CHECK (false, "panel"); break; }
+            pn->showMidiLayout (true);
+            auto& lv = pn->getMidiLayoutView();
+            if (lang == 0)
+            {
+                lv.assign (0, "preset.next");
+                CHECK (q.midiMap.learnTarget == "preset.next", "picking a job arms MIDI learn for that switch");
+                send ({ MidiMessage::controllerEvent (1, 80, 127), MidiMessage::controllerEvent (1, 80, 0) });
+                CHECK (q.midiMap.indexForTarget ("preset.next") >= 0 && q.midiMap.learnTarget.isEmpty(), "pressing the switch learns it");
+                const String before = q.currentPresetName;
+                send ({ MidiMessage::controllerEvent (1, 80, 127), MidiMessage::controllerEvent (1, 80, 0) });
+                CHECK (q.currentPresetName != before && q.midiMap.lastHitTarget == "preset.next", "the switch now changes presets");
+                lv.assign (1, "snapshot.2"); send ({ MidiMessage::noteOn (1, 60, (uint8) 100) });
+                lv.assign (2, "s1.byp"); lv.assign (6, "g.out");
+                q.midiMap.learnTarget.clear();
+                q.midiMap.pcMode = MidiMap::PcMyList;
+                lv.refresh();
+            }
+            for (int i = 0; i < 4; ++i) { runAudio (q, 4, bs, 2, sr, fin); MessageManager::getInstance()->runDispatchLoopUntil (40); }
+            CHECK (lv.isVisible(), "the foot controller view opens");
+            auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
+            File f (outDir + (lang ? "/omnichain_v210_midi_ja.png" : "/omnichain_v210_midi.png")); f.deleteFile(); FileOutputStream os (f); PNGImageFormat().writeImageToStream (img, os);
+            std::printf ("wrote %s\n", f.getFullPathName().toRawUTF8());
+            ed.reset();
+            if (lang == 1) oc_i18n::set (oc_i18n::English);
+        }
+        // everything is kept with the app's MIDI settings
+        {
+            MidiMap m2; m2.fromXmlString (q.midiMap.toXmlString());
+            CHECK (m2.pcMode == MidiMap::PcMyList && m2.pcList.size() == 2 && m2.pcList[132] == "Heavy: Singing Lead" && m2.followClock
+                   && m2.layoutSwitches == 6 && m2.layoutPedals == 1 && m2.layoutTargets[0] == "preset.next" && m2.layoutTargets[6] == "g.out",
+                   "program change list, clock and layout are saved");
+        }
+        q.midiMap.fromXmlString (savedMap); q.saveMidiMap();
+        CHECK (fin, "audio stays finite");
+    }
+
     std::printf ("\n%s (%d failures)\n", failures ? "FAILED" : "ALL HOST TESTS OK", failures);
     return failures ? 1 : 0;
 }

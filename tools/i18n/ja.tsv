@@ -647,3 +647,45 @@ This pack needs a newer OmniChain.	このパックには新しいバージョン
 The pack has no presets in it.	パックにプリセットが入っていません。
 No presets to put in the pack.	パックに入れるプリセットがありません。
 Can't write the pack file.	パックファイルを書き込めません。
+Foot controller: layout, program changes, clock...	フットコントローラー: レイアウト、プログラムチェンジ、クロック...
+Foot controller	フットコントローラー
+Switches	スイッチ
+Expression pedals	エクスプレッションペダル
+Program Change	プログラムチェンジ
+Pick presets in list order	リスト順にプリセットを選ぶ
+Pick presets from my list	自分のリストからプリセットを選ぶ
+Pick snapshots 1-8	スナップショット1〜8を選ぶ
+Follow MIDI clock	MIDIクロックに従う
+What a Program Change from your controller does when it isn't mapped to something else. Bank Select (CC 0) picks banks of 128.	ほかに割り当てられていないプログラムチェンジの動作です。バンクセレクト (CC 0) で128個ずつのバンクを選べます。
+Follow the tempo of MIDI clock from a drum machine, a sequencer or your controller; Start goes back to beat 1	ドラムマシン、シーケンサー、コントローラーからのMIDIクロックのテンポに従います。スタートで1拍目に戻ります
+Add a program change for a preset	プリセットのプログラムチェンジを追加
+Add	追加
+Bank %1	バンク %1
+Last MIDI: %1	最後のMIDI: %1
+nothing yet	まだありません
+Click a switch or pedal, pick what it does, then press it on your controller.	スイッチかペダルをクリックして役割を選び、コントローラーで踏んでください。
+My program change list	自分のプログラムチェンジリスト
+Pedal %1	ペダル %1
+Switch %1	スイッチ %1
+Press it now...	今踏んでください...
+Click to set	クリックして設定
+Not learnt yet	未登録
+Presets	プリセット
+Effects	エフェクト
+Tempo and app	テンポとアプリ
+On / off	オン / オフ
+on / off	オン / オフ
+Twist (hold)	Twist (押している間)
+Learn my tone / finish	自分の音を学習 / 終了
+Learn it again	もう一度登録
+Next preset	次のプリセット
+Previous preset	前のプリセット
+Next snapshot	次のスナップショット
+Previous snapshot	前のスナップショット
+Input level	入力レベル
+Output level	出力レベル
+Global mix	全体のミックス
+Tuner on / off	チューナー オン / オフ
+Metronome on / off	メトロノーム オン / オフ
+Record / stop recording	録音 / 録音停止
+Tap tempo	タップテンポ

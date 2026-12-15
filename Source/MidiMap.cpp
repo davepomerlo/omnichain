@@ -52,6 +52,12 @@ String MidiMap::toXmlString() const
 {
     XmlElement x ("OmniChainMidi");
     x.setAttribute ("pcPresets", programChangeSelectsPresets);
+    x.setAttribute ("pcMode", pcMode);
+    x.setAttribute ("followClock", followClock);
+    x.setAttribute ("switches", layoutSwitches);
+    x.setAttribute ("pedals", layoutPedals);
+    x.setAttribute ("layout", layoutTargets.joinIntoString ("|"));
+    for (auto& [k, v] : pcList) { auto* e = x.createNewChildElement ("PC"); e->setAttribute ("n", k); e->setAttribute ("preset", v); }
     for (auto& b : bindings)
     {
         auto* e = x.createNewChildElement ("Map");
@@ -64,9 +70,18 @@ String MidiMap::toXmlString() const
 void MidiMap::fromXmlString (const String& s)
 {
     bindings.clear();
+    pcList.clear(); layoutTargets.clear();
     auto x = parseXML (s);
     if (x == nullptr || ! x->hasTagName ("OmniChainMidi")) return;
     programChangeSelectsPresets = x->getBoolAttribute ("pcPresets", true);
+    pcMode = jlimit (0, 2, x->getIntAttribute ("pcMode", PcPresetOrder));
+    followClock = x->getBoolAttribute ("followClock", true);
+    layoutSwitches = jlimit (2, 12, x->getIntAttribute ("switches", 6));
+    layoutPedals = jlimit (0, 2, x->getIntAttribute ("pedals", 1));
+    layoutTargets = StringArray::fromTokens (x->getStringAttribute ("layout"), "|", "");
+    pcList.clear();
+    for (auto* e : x->getChildWithTagNameIterator ("PC"))
+        if (e->getStringAttribute ("preset").isNotEmpty()) pcList[jlimit (0, 16383, e->getIntAttribute ("n"))] = e->getStringAttribute ("preset");
     for (auto* e : x->getChildWithTagNameIterator ("Map"))
     {
         MidiBinding b;
@@ -256,13 +271,25 @@ void OmniChainProcessor::handleMidiEvents()
         auto* b = midiMap.find (source, ch, number);
         if (b == nullptr)
         {
+            if (source == MidiBinding::CC && number == 0) { midiMap.bank[jlimit (0, 16, ch)] = roundToInt (value * 127.0f); continue; }   // Bank Select
             if (source == MidiBinding::Program && midiMap.programChangeSelectsPresets)
             {
-                const auto& f = getFactoryPresets();
-                auto user = getUserPresetFolder().findChildFiles (File::findFiles, false, "*.ocpreset");
-                user.sort();
-                if (number < (int) f.size()) setCurrentProgram (number);
-                else if (number - (int) f.size() < user.size()) loadPresetFile (user[number - (int) f.size()]);
+                const int full = midiMap.bank[jlimit (0, 16, ch)] * 128 + number;
+                if (midiMap.pcMode == MidiMap::PcSnapshots) selectSnapshot (number % kNumSnaps);
+                else if (midiMap.pcMode == MidiMap::PcMyList)
+                {
+                    auto it = midiMap.pcList.find (full);
+                    if (it != midiMap.pcList.end()) loadPresetByName (it->second);
+                }
+                else
+                {
+                    const auto& f = getFactoryPresets();
+                    auto user = getUserPresetFolder().findChildFiles (File::findFiles, false, "*.ocpreset");
+                    user.sort();
+                    if (full < (int) f.size()) setCurrentProgram (full);
+                    else if (full - (int) f.size() < user.size()) loadPresetFile (user[full - (int) f.size()]);
+                }
+                updateHostDisplay();
             }
             continue;
         }
@@ -280,5 +307,29 @@ void OmniChainProcessor::handleMidiEvents()
             else if (! first && wasDown == isDown) continue;                                          // held / released only
         }
         runMidiAction (*b, value, press, down, ev[i].timeMs);
+        midiMap.lastHitTarget = b->target; midiMap.lastHitMs = Time::getMillisecondCounterHiRes();
     }
+    // MIDI clock (counted on the audio thread): the app's tempo follows it
+    if (midiMap.followClock && ! hostHasTempo.load())
+    {
+        const double bpm = clockBpm.load();
+        if (bpm > 0.0 && clockAge.load() < 0.5 * jmax (1.0, getSampleRate()))
+        {
+            const float r = (float) (std::round (bpm * 10.0) / 10.0);
+            if (std::abs (hostlessBpm.load() - r) > 0.05f) hostlessBpm = r;
+        }
+    }
+}
+
+bool OmniChainProcessor::loadPresetByName (const String& name)
+{
+    const auto& f = getFactoryPresets();
+    for (int i = 0; i < (int) f.size(); ++i) if (name == f[(size_t) i].name) { setCurrentProgram (i); return true; }
+    const auto u = userPresetFile (name);
+    return u.existsAsFile() && loadPresetFile (u);
+}
+
+bool OmniChainProcessor::isFollowingClock() const
+{
+    return midiMap.followClock && clockBpm.load() > 0.0 && clockAge.load() < 0.5 * jmax (1.0, getSampleRate());
 }

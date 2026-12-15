@@ -2506,7 +2506,12 @@ StandaloneBar::StandaloneBar (OmniChainProcessor& p) : proc (p)
     };
     for (auto* b : { (Button*) &audioBtn, (Button*) &inputBtn, (Button*) &tapBtn, (Button*) &metroBtn, (Button*) &tunerBtn, (Button*) &recBtn, (Button*) &folderBtn, (Button*) &midiBtn }) addAndMakeVisible (*b);
     midiBtn.setTooltip ("MIDI footswitches and expression pedals: see and change your mappings. To map: right-click any knob or button.");
-    midiBtn.onClick = [this] { SafePointer<StandaloneBar> safe (this); showMidiMenu (proc, &midiBtn, [safe] { if (safe != nullptr) safe->audioBtn.triggerClick(); }); };
+    midiBtn.onClick = [this]
+    {
+        SafePointer<StandaloneBar> safe (this);
+        showMidiMenu (proc, &midiBtn, [safe] { if (safe != nullptr) safe->audioBtn.triggerClick(); },
+                      [safe] { if (safe != nullptr && safe->onOpenMidiLayout) safe->onOpenMidiLayout(); });
+    };
     enableMidiLearn (proc, tapBtn.onRightClick, "tempo.tap");
     enableMidiLearn (proc, metroBtn.onRightClick, "metronome");
     enableMidiLearn (proc, tunerBtn.onRightClick, "tuner");
@@ -2582,12 +2587,13 @@ void StandaloneBar::tap()
 }
 
 // Everything about MIDI footswitches and pedals in one menu (the app's MIDI button, or More in OmniChain MIDI)
-void showMidiMenu (OmniChainProcessor& proc, Component* target, std::function<void()> openMidiDevices)
+void showMidiMenu (OmniChainProcessor& proc, Component* target, std::function<void()> openMidiDevices, std::function<void()> openLayout)
 {
     auto& mm = proc.midiMap;
     PopupMenu m;
     m.addSectionHeader ("MIDI footswitches and pedals");
     m.addItem (-1, "To map one: right-click any knob or button, choose MIDI learn, then press the switch", false);
+    if (openLayout != nullptr) m.addItem (7, "Foot controller: layout, program changes, clock...");
     if (mm.learnTarget.isNotEmpty()) m.addItem (3, oc_i18n::trf ("Cancel MIDI learn (%1)", { proc.describeMidiTarget (mm.learnTarget) }));
     m.addSeparator();
     if (mm.bindings.isEmpty()) m.addItem (-1, "No mappings yet", false);
@@ -2610,7 +2616,7 @@ void showMidiMenu (OmniChainProcessor& proc, Component* target, std::function<vo
     auto opts = PopupMenu::Options();
     if (target != nullptr) opts = opts.withTargetComponent (target);
     auto* pp = &proc;
-    m.showMenuAsync (opts, [pp, safeTarget, openMidiDevices] (int r)
+    m.showMenuAsync (opts, [pp, safeTarget, openMidiDevices, openLayout] (int r)
     {
         if (safeTarget == nullptr || r <= 0) return;   // the window closed
         auto& pr = *pp; auto& map = pr.midiMap;
@@ -2618,6 +2624,7 @@ void showMidiMenu (OmniChainProcessor& proc, Component* target, std::function<vo
         else if (r == 4) { map.programChangeSelectsPresets = ! map.programChangeSelectsPresets; pr.saveMidiMap(); }
         else if (r == 5) { map.bindings.clear(); pr.saveMidiMap(); }
         else if (r == 6) { if (openMidiDevices != nullptr) openMidiDevices(); }
+        else if (r == 7) { if (openLayout != nullptr) openLayout(); }
         else if (r >= 1000 && r < 2000 && isPositiveAndBelow (r - 1000, map.bindings.size())) { auto& b = map.bindings.getReference (r - 1000); b.latching = ! b.latching; b.last = -1.0f; pr.saveMidiMap(); }
         else if (r >= 2000 && r < 3000 && isPositiveAndBelow (r - 2000, map.bindings.size())) pr.startMidiLearn (map.bindings.getReference (r - 2000).target);
         else if (r >= 3000 && isPositiveAndBelow (r - 3000, map.bindings.size())) { map.bindings.remove (r - 3000); pr.saveMidiMap(); }
@@ -2860,6 +2867,9 @@ OmniChainPanel::OmniChainPanel (OmniChainProcessor& p) : proc (p)
     addChildComponent (practice);
     addChildComponent (meters);
     addChildComponent (stage);
+    addChildComponent (midiLayout);
+    midiLayout.onClose = [this] { showMidiLayout (false); };
+    if (standaloneBar != nullptr) standaloneBar->onOpenMidiLayout = [this] { showMidiLayout (true); };
     stage.onClose = [this] { showStage (false); };
     stage.onPresetChanged = [this] { userTouched = true; };
     stageBtn.getProperties().set ("small", true);
@@ -3131,7 +3141,7 @@ void OmniChainPanel::showMoreMenu()
                 if (cur.existsAsFile()) pr.loadPresetFile (cur);
                 else for (int i = 0; i < pr.getNumPrograms(); ++i) if (pr.getProgramName (i) == pr.currentPresetName) pr.setCurrentProgram (i);
                 break;
-            case 30: showMidiMenu (pr, &safe->loadBtn, nullptr); break;
+            case 30: showMidiMenu (pr, &safe->loadBtn, nullptr, [safe] { if (safe != nullptr) safe->showMidiLayout (true); }); break;
             default: break;
         }
     });
@@ -3359,6 +3369,7 @@ void OmniChainPanel::resized()
     looper.setBounds (area);
     practice.setBounds (area);
     meters.setBounds (area);
+    midiLayout.setBounds (area);
     stage.setBounds (getLocalBounds());
     const int gapX = 22, gapY = 26;
     const int cw = (area.getWidth() - 3 * gapX) / 4, ch = (area.getHeight() - gapY) / 2;
