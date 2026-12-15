@@ -397,6 +397,8 @@ SlotCard::SlotCard (OmniChainProcessor& p, OmniChainPanel& e, int i) : proc (p),
     for (auto* b : { &loadBtn, &filePrev, &fileNext }) addChildComponent (*b);
     looperPanel = std::make_unique<LooperPanel> (proc, index);
     addChildComponent (*looperPanel);
+    matchPanel = std::make_unique<ToneMatchPanel> (proc, index);
+    addChildComponent (*matchPanel);
     delayBar = std::make_unique<DelayBar> (proc, index);
     addChildComponent (*delayBar);
 
@@ -451,6 +453,7 @@ void SlotCard::rebuildForType (int type)
     for (Component* c : { (Component*) &fileLabel, (Component*) &loadBtn, (Component*) &filePrev, (Component*) &fileNext }) c->setVisible (usesFile);
     shownFileText = "\x01";
     looperPanel->setVisible (type == oc::FxLooper);
+    matchPanel->setVisible (type == oc::FxToneMatch);
     for (int k = 0; k < oc::kParamsPerSlot; ++k)
     {
         const auto& pi = info.params[k];
@@ -593,6 +596,14 @@ void SlotCard::resized()
         const int order[6] = { 1, 2, 3, 4, 5, 7 };
         const int cw6 = r.getWidth() / 6;
         for (int j = 0; j < 6; ++j) knobs[order[j]].setBounds (r.getX() + j * cw6, r.getY() + 4, cw6, r.getHeight() - 4);
+        return;
+    }
+    if (shownType == oc::FxToneMatch)
+    {
+        // Tone Match: curves and learn buttons on top, its six knobs in one row underneath
+        matchPanel->setBounds (r.removeFromTop (92).reduced (0, 2));
+        const int cw6 = r.getWidth() / 6;
+        for (int j = 0; j < 6; ++j) knobs[j].setBounds (r.getX() + j * cw6, r.getY() + 4, cw6, r.getHeight() - 4);
         return;
     }
     // effects with 7 or 8 knobs use a 4-column grid; the rest keep the roomier 3 columns
@@ -1158,6 +1169,136 @@ void LooperPanel::resized()
     const int w = (r.getWidth() - 10) / 3;
     playBtn.setBounds (r.removeFromLeft (w)); r.removeFromLeft (5);
     undoBtn.setBounds (r.removeFromLeft (w)); r.removeFromLeft (5);
+    clearBtn.setBounds (r);
+}
+
+// =====================================================================================
+ToneMatchPanel::ToneMatchPanel (OmniChainProcessor& p, int s) : proc (p), slot (s)
+{
+    for (auto* b : { &refBtn, &learnRefBtn, &mineBtn, &clearBtn }) addAndMakeVisible (*b);
+    refBtn.onClick = [this] { chooseReference(); };
+    learnRefBtn.onClick = [this] { proc.toneMatchAction (slot, learning == 2 ? "finish" : "learnref"); };
+    mineBtn.onClick = [this] { proc.toneMatchAction (slot, learning == 1 ? "finish" : "learnmine"); };
+    clearBtn.onClick = [this]
+    {
+        if (learning > 0) { proc.toneMatchAction (slot, "cancel"); return; }
+        PopupMenu m;
+        m.addItem (1, tr ("Clear the reference"), data.hasRef);
+        m.addItem (2, tr ("Clear my tone"), data.hasMine);
+        m.addItem (3, tr ("Clear both"), data.hasRef || data.hasMine);
+        m.showMenuAsync (PopupMenu::Options().withTargetComponent (&clearBtn), [this] (int r)
+        {
+            if (r > 0) { proc.toneMatchAction (slot, r == 1 ? "clearref" : r == 2 ? "clearmine" : "clear"); refreshData(); }
+        });
+    };
+    enableMidiLearn (proc, mineBtn.onRightClick, "s" + String (slot + 1) + ".match.learn");
+    refBtn.setTooltip ("Pick a song or recording whose guitar sound you want (WAV, AIFF, FLAC, Ogg or MP3). A part where the guitar is alone works best.");
+    learnRefBtn.setTooltip ("Play for about 12 seconds through a sound you like (another preset, an amp, a capture) and it becomes the reference. Press again to finish early.");
+    mineBtn.setTooltip ("Play for about 12 seconds with your own sound, before Tone Match. Then the EQ makes it match the reference. Press again to finish early. Right-click for MIDI learn.");
+    clearBtn.setTooltip ("Forget the reference, your tone, or both");
+}
+
+void ToneMatchPanel::refreshData()
+{
+    data = proc.getToneMatch (slot);
+    repaint();
+}
+
+void ToneMatchPanel::chooseReference()
+{
+    chooser = std::make_unique<FileChooser> (tr ("Pick a song or recording to match"), File::getSpecialLocation (File::userMusicDirectory), "*.wav;*.aif;*.aiff;*.flac;*.ogg;*.mp3");
+    SafePointer<ToneMatchPanel> safe (this);
+    chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles, [safe] (const FileChooser& fc)
+    {
+        if (safe == nullptr || fc.getResult() == File()) return;
+        String err;
+        if (safe->proc.loadToneMatchReference (safe->slot, fc.getResult(), err)) safe->message.clear();
+        else safe->message = tr (err);
+        safe->refreshData();
+    });
+}
+
+void ToneMatchPanel::timerCallback()
+{
+    using namespace oc::match;
+    const int ln = (int) proc.engine.getSlotStatusX (slot, StLearning);
+    const float sec = proc.engine.getSlotStatusX (slot, StSeconds);
+    const bool act = proc.engine.getSlotStatusX (slot, StActive) > 0.5f;
+    if (ln != learning)
+    {
+        if (learning > 0 && ln == 0) refreshData();          // a curve was just learned
+        learning = ln;
+        learnRefBtn.setButtonText (ln == 2 ? "Finish" : "Reference");
+        mineBtn.setButtonText (ln == 1 ? "Finish" : "My tone");
+        clearBtn.setButtonText (ln > 0 ? "Cancel" : "Clear");
+        learnRefBtn.setEnabled (ln != 1); mineBtn.setEnabled (ln != 2); refBtn.setEnabled (ln == 0);
+        for (auto* b : { &learnRefBtn, &mineBtn })
+            b->setColour (TextButton::buttonColourId, (b == &mineBtn ? ln == 1 : ln == 2) ? Colour (0xffb3262e) : ocui::knobBody);
+    }
+    const auto now = proc.getToneMatch (slot);
+    if (now.hasRef != data.hasRef || now.hasMine != data.hasMine || now.refName != data.refName
+        || std::memcmp (now.ref, data.ref, sizeof (data.ref)) != 0 || std::memcmp (now.mine, data.mine, sizeof (data.mine)) != 0) data = now;
+    for (int b = 0; b < kBands; ++b) { corr[b] = proc.engine.getSlotStatusX (slot, StCorr + b); live[b] = proc.engine.getSlotStatusX (slot, StLive + b); }
+    seconds = sec; active = act;
+    repaint();
+}
+
+void ToneMatchPanel::paint (Graphics& g)
+{
+    using namespace oc::match;
+    auto r = getLocalBounds().toFloat();
+    g.setColour (ocui::bg0.withAlpha (0.6f));
+    g.fillRoundedRectangle (r, 8.0f);
+    auto top = r.reduced (10, 4).removeFromTop (16);
+    String text;
+    if (message.isNotEmpty()) text = message;
+    else if (learning == 1) text = oc_i18n::trf ("Learning your tone: play... %1 s", { String (roundToInt (jmax (0.0f, kLearnSeconds - seconds))) });
+    else if (learning == 2) text = oc_i18n::trf ("Learning the reference: play... %1 s", { String (roundToInt (jmax (0.0f, kLearnSeconds - seconds))) });
+    else if (! data.hasRef) text = tr ("1. Pick a Song, or play a Reference");
+    else if (! data.hasMine) text = tr ("2. Now press My tone and play your own sound");
+    else text = oc_i18n::trf ("Matching: %1", { data.refName.isEmpty() ? tr ("reference") : data.refName });
+    g.setColour (learning > 0 ? Colour (0xffff6b6b) : (active ? ocui::text : ocui::textDim));
+    g.setFont (Font (12.0f, Font::bold));
+    g.drawFittedText (text, top.toNearestInt(), Justification::centredLeft, 1, 0.7f);
+
+    // the curves: dB per band, +-15 dB in view
+    auto gr = r.reduced (10, 0).withTrimmedTop (22).withHeight (32.0f);
+    g.setColour (ocui::track.withAlpha (0.6f));
+    g.drawHorizontalLine ((int) gr.getCentreY(), gr.getX(), gr.getRight());
+    auto xOf = [&] (int b) { return gr.getX() + gr.getWidth() * float (b) / float (kBands - 1); };
+    auto yOf = [&] (float db) { return gr.getCentreY() - jlimit (-15.0f, 15.0f, db) / 15.0f * gr.getHeight() * 0.5f; };
+    auto drawRel = [&] (const float* v, bool ok, Colour c, float th)
+    {
+        if (! ok) return;
+        double m = 0; int n = 0;
+        for (int b = 3; b < 27; ++b) if (v[b] > kNoBand + 1) { m += v[b]; ++n; }
+        if (n == 0) return;
+        Path p; bool started = false;
+        for (int b = 0; b < kBands; ++b)
+        {
+            if (v[b] <= kNoBand + 1) continue;
+            const float y = yOf ((v[b] - (float) (m / n)) * 0.5f);
+            if (! started) { p.startNewSubPath (xOf (b), y); started = true; } else p.lineTo (xOf (b), y);
+        }
+        g.setColour (c); g.strokePath (p, PathStrokeType (th));
+    };
+    drawRel (data.ref, data.hasRef, Colour (0xff6c9bd2).withAlpha (0.8f), 1.2f);
+    drawRel (data.mine, data.hasMine, ocui::textDim.withAlpha (0.8f), 1.2f);
+    if (active)
+    {
+        Path p;
+        for (int b = 0; b < kBands; ++b) { const float y = yOf (corr[b]); if (b == 0) p.startNewSubPath (xOf (b), y); else p.lineTo (xOf (b), y); }
+        g.setColour (Colour (0xff4fd1a0)); g.strokePath (p, PathStrokeType (2.0f));
+    }
+}
+
+void ToneMatchPanel::resized()
+{
+    auto r = getLocalBounds().reduced (8, 0).withTrimmedTop (58).removeFromTop (28);
+    const int w = (r.getWidth() - 15) / 4;
+    refBtn.setBounds (r.removeFromLeft (w)); r.removeFromLeft (5);
+    learnRefBtn.setBounds (r.removeFromLeft (w)); r.removeFromLeft (5);
+    mineBtn.setBounds (r.removeFromLeft (w)); r.removeFromLeft (5);
     clearBtn.setBounds (r);
 }
 

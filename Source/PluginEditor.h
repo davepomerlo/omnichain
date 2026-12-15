@@ -97,6 +97,28 @@ private:
     float tPos[oc::loop::kTracks] = {}; int tState[oc::loop::kTracks] = {};
 };
 
+// Tone Match on its slot card: the curves, and buttons to load a reference and learn your own sound
+class ToneMatchPanel : public juce::Component, private juce::Timer
+{
+public:
+    ToneMatchPanel (OmniChainProcessor& p, int slotIndex);
+    void paint (juce::Graphics&) override;
+    void resized() override;
+    void visibilityChanged() override { if (isVisible()) { refreshData(); startTimerHz (15); } else stopTimer(); }
+private:
+    void timerCallback() override;
+    void refreshData();
+    void chooseReference();
+    OmniChainProcessor& proc;
+    const int slot;
+    RCButton refBtn { "Song..." }, learnRefBtn { "Reference" }, mineBtn { "My tone" }, clearBtn { "Clear" };
+    std::unique_ptr<juce::FileChooser> chooser;
+    OmniChainProcessor::ToneMatchData data;
+    float corr[oc::match::kBands] = {}, live[oc::match::kBands] = {};
+    int learning = -1; float seconds = 0; bool active = false;
+    juce::String message;
+};
+
 // The full Looper: four tracks with their waveforms and every setting (opened from the slot card or "Looper")
 class LooperView : public juce::Component, public juce::FileDragAndDropTarget, private juce::Timer
 {
@@ -230,7 +252,7 @@ private:
     ocui::Knob knobs[oc::kParamsPerSlot];
     juce::Slider mix, level;
     juce::Label mixLabel, levelLabel, blurb, fileLabel;
-    std::unique_ptr<juce::Component> looperPanel, delayBar;
+    std::unique_ptr<juce::Component> looperPanel, matchPanel, delayBar;
     juce::TextButton loadBtn { "Load" }, filePrev { "<" }, fileNext { ">" };
     std::unique_ptr<juce::FileChooser> chooser;
     juce::String shownFileText;

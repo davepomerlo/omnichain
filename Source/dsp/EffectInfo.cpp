@@ -316,6 +316,9 @@ static const EffectInfo kInfos[NumEffectTypes] =
       { P ("Drive", 0, 100, 35, Lin, "%"), P ("Blend", 0, 100, 60, Lin, "%"), P ("Bass", -15, 15, 0, Lin, "dB"),
         P ("Low Mid", -15, 15, 0, Lin, "dB"), P ("High Mid", -15, 15, 0, Lin, "dB"), P ("Treble", -15, 15, 0, Lin, "dB"),
         P ("Low Keep", 30, 500, 150, Log, "Hz"), C ("Cab", kBassCabs, 1) } },
+    { FxToneMatch, "Tone Match", "MATCH", CatFilter, 1.0f, "Makes your sound match a song or recording: load a reference, play for a few seconds, and a 30-band EQ does the rest.",
+      { P ("Amount", 0, 100, 100, Lin, "%"), P ("Smooth", 0, 100, 40, Lin, "%"), P ("Low", 20, 500, 60, Log, "Hz"),
+        P ("High", 2000, 20000, 12000, Log, "Hz"), P ("Max", 3, 24, 12, Lin, "dB"), P ("Output", -12, 12, 0, Lin, "dB") } },
 };
 
 const EffectInfo& getInfo (int type)

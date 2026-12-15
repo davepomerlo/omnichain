@@ -499,3 +499,25 @@ Saved track %1 as %2	トラック%1を%2として保存しました
 Couldn't save %1	%1を保存できませんでした
 Track %1 has no loop to save	トラック%1には保存するループがありません
 Tempo set from the loop: %1 BPM	ループからテンポを設定: %1 BPM
+Makes your sound match a song or recording: load a reference, play for a few seconds, and a 30-band EQ does the rest.	曲や録音の音に近づけます。リファレンスを読み込み、数秒弾くだけで30バンドEQが合わせます。
+Song...	曲...
+Reference	参照
+My tone	自分
+Finish	完了
+Clear the reference	リファレンスを消去
+Clear my tone	自分の音を消去
+Clear both	両方を消去
+Pick a song or recording to match	合わせたい曲や録音を選択
+Learning your tone: play... %1 s	自分の音を学習中: 弾いてください... 残り%1秒
+Learning the reference: play... %1 s	リファレンスを学習中: 弾いてください... 残り%1秒
+1. Pick a Song, or play a Reference	1. 「曲」を選ぶか、「参照」を押して弾く
+2. Now press My tone and play your own sound	2. 次に「自分」を押して自分の音で弾く
+Matching: %1	マッチ中: %1
+reference	リファレンス
+Your playing	あなたの演奏
+Can't read this file (WAV, AIFF, FLAC, Ogg or MP3)	このファイルは読み込めません (WAV、AIFF、FLAC、Ogg、MP3)
+The file is silent or too short (play at least a second)	ファイルが無音か短すぎます (1秒以上必要です)
+Pick a song or recording whose guitar sound you want (WAV, AIFF, FLAC, Ogg or MP3). A part where the guitar is alone works best.	目標のギターサウンドの曲や録音を選びます (WAV、AIFF、FLAC、Ogg、MP3)。ギターだけが鳴っている部分が最適です。
+Play for about 12 seconds through a sound you like (another preset, an amp, a capture) and it becomes the reference. Press again to finish early.	好きな音 (別のプリセット、アンプ、キャプチャ) で約12秒弾くと、それがリファレンスになります。もう一度押すと早めに完了します。
+Play for about 12 seconds with your own sound, before Tone Match. Then the EQ makes it match the reference. Press again to finish early. Right-click for MIDI learn.	Tone Matchの前の自分の音で約12秒弾くと、EQがリファレンスに合わせます。もう一度押すと早めに完了。右クリックでMIDIラーン。
+Forget the reference, your tone, or both	リファレンス、自分の音、または両方を消去

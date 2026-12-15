@@ -76,6 +76,8 @@ enum EffectType
     FxHeavy, FxBoost,
     // Added in 2.9
     FxBassPre,
+    // Added in 2.10
+    FxToneMatch,
     NumEffectTypes
 };
 
@@ -174,4 +176,5 @@ std::unique_ptr<Effect> createEffect (int type);
 bool typeHasTails (int type);                // wet-only effect that can ring out after bypass (delays, reverbs)
 std::unique_ptr<Effect> createNamEffect();   // NamEffect.cpp
 std::unique_ptr<Effect> createLooper();      // Looper.cpp
+std::unique_ptr<Effect> createToneMatch();   // ToneMatch.cpp
 } // namespace oc

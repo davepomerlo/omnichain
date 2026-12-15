@@ -79,7 +79,7 @@ void MidiMap::fromXmlString (const String& s)
 
 MidiTargetKind MidiMap::kindOf (const String& t)
 {
-    if (t.startsWith ("preset.") || t.startsWith ("snapshot.") || t == "tempo.tap" || t.endsWith (".tap") || t.contains (".loop.")) return MidiTargetKind::Trigger;
+    if (t.startsWith ("preset.") || t.startsWith ("snapshot.") || t == "tempo.tap" || t.endsWith (".tap") || t.contains (".loop.") || t.contains (".match.")) return MidiTargetKind::Trigger;
     if (t == "tuner" || t == "metronome" || t == "record" || t.endsWith (".byp")) return MidiTargetKind::Toggle;
     if (t.endsWith (".twist")) return MidiTargetKind::Momentary;
     if (t == "g.in" || t == "g.out" || t == "g.mix" || t.endsWith (".mix")) return MidiTargetKind::Continuous;
@@ -116,6 +116,7 @@ String OmniChainProcessor::describeMidiTarget (const String& t)
         if (what == "tap") return slot + ": tap tempo";
         if (what == "twist") return slot + ": Twist (hold)";
         if (what.startsWith ("loop.")) return slot + ": " + describeLooperAction (what.substring (5));
+        if (what == "match.learn") return slot + ": learn my tone / finish";
         if (what.startsWithChar ('p'))
         {
             const int k = what.substring (1).getIntValue() - 1;
@@ -204,6 +205,7 @@ void OmniChainProcessor::runMidiAction (const MidiBinding& b, float value, bool 
             {
                 if (what == "tap") tapDelay (s, timeMs);
                 else if (what.startsWith ("loop.")) looperAction (s, what.substring (5));
+                else if (what == "match.learn") toneMatchAction (s, engine.getSlotStatusX (s, oc::match::StLearning) > 0.5f ? "finish" : "learnmine");
             }
             break;
         case MidiTargetKind::Unknown: break;

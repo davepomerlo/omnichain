@@ -1452,6 +1452,89 @@ int main (int argc, char** argv)
         CHECK (std::abs (a.hostlessBpm.load() - 60.0f * 4.0f / a.engine.getSlotStatusX (0, trackStatus (0, TsLen))) < 0.05f, "the first loop sets the app's tempo");
     }
 
+    // 27. v2.10: Tone Match (reference from a file, learning your tone, saved with project / preset / A-B, the panel)
+    {
+        using namespace oc::match;
+        OmniChainProcessor q; q.setPlayConfigDetails (2, 2, sr, bs); q.prepareToPlay (sr, bs);
+        for (int sl = 0; sl < 8; ++sl) q.setSlotType (sl, sl == 0 ? oc::FxToneMatch : oc::FxNone, true);
+        q.engine.service(); bool fin = true; runAudio (q, 4, bs, 2, sr, fin); q.engine.service();
+        // a "song": a bright 2.5 kHz-heavy sound with a quiet intro that must be skipped
+        const File song = File::getSpecialLocation (File::tempDirectory).getChildFile ("oc tone match ref.wav");
+        song.deleteFile();
+        {
+            std::unique_ptr<AudioFormatWriter> w (WavAudioFormat().createWriterFor (new FileOutputStream (song), 44100.0, 2, 24, {}, 0));
+            AudioBuffer<float> b (2, 44100 * 5); Random rnd (7);
+            for (int i = 0; i < b.getNumSamples(); ++i)
+            {
+                const float x = i < 44100 ? 0.0f : 0.3f * (float) std::sin (MathConstants<double>::twoPi * 2520.0 * i / 44100.0) + 0.02f * (rnd.nextFloat() * 2 - 1);
+                b.setSample (0, i, x); b.setSample (1, i, x);
+            }
+            w->writeFromAudioSampleBuffer (b, 0, b.getNumSamples());
+        }
+        String err;
+        CHECK (q.loadToneMatchReference (0, song, err), "load a song as the reference");
+        auto d = q.getToneMatch (0);
+        CHECK (d.hasRef && ! d.hasMine && d.refName == "oc tone match ref" && std::max_element (d.ref, d.ref + kBands) - d.ref == 20, "the song's spectrum peaks in its loudest band");
+        CHECK (q.engine.getSlotExt (0, ExtBase + ExtHasRef) > 0.5f && std::abs (q.engine.getSlotExt (0, ExtBase + ExtRef + 20) - d.ref[20]) < 1e-4f, "the reference reaches the engine");
+        CHECK (! q.loadToneMatchReference (0, File::getSpecialLocation (File::tempDirectory).getChildFile ("no such song.wav"), err) && err.isNotEmpty(), "a missing file is refused");
+        // learn my tone by playing (the test's guitar-like input), then the EQ runs
+        q.toneMatchAction (0, "learnmine");
+        runAudio (q, (int) (13.0 * sr / bs), bs, 2, sr, fin);
+        for (int i = 0; i < 4; ++i) MessageManager::getInstance()->runDispatchLoopUntil (40);
+        runAudio (q, 20, bs, 2, sr, fin);
+        d = q.getToneMatch (0);
+        std::printf ("tone match: learned %d, active %d, curve at 2.5 kHz %+.1f dB\n", (int) d.hasMine, (int) (q.engine.getSlotStatusX (0, StActive) > 0.5f), q.engine.getSlotStatusX (0, StCorr + 20));
+        CHECK (d.hasMine && q.engine.getSlotStatusX (0, StActive) > 0.5f && q.engine.getSlotStatusX (0, StCorr + 20) > 6.0f, "learning my tone turns the match on");
+        CHECK (q.describeMidiTarget ("s1.match.learn").contains ("learn"), "MIDI target for learning");
+        // saved with the project
+        MemoryBlock mb; q.getStateInformation (mb);
+        {
+            OmniChainProcessor r; r.setPlayConfigDetails (2, 2, sr, bs); r.prepareToPlay (sr, bs);
+            r.setStateInformation (mb.getData(), (int) mb.getSize());
+            const auto e = r.getToneMatch (0);
+            CHECK (e.hasRef && e.hasMine && e.refName == d.refName && std::abs (e.ref[20] - d.ref[20]) < 0.01f && r.engine.getSlotExt (0, ExtBase + ExtHasMine) > 0.5f,
+                   "curves come back with the project");
+        }
+        // and with a preset file
+        const File pf = File::getSpecialLocation (File::tempDirectory).getChildFile ("oc tone match.ocpreset");
+        CHECK (q.savePresetFile (pf), "save a preset");
+        {
+            OmniChainProcessor r; r.setPlayConfigDetails (2, 2, sr, bs); r.prepareToPlay (sr, bs);
+            CHECK (r.loadPresetFile (pf) && r.getToneMatch (0).hasMine && r.getToneMatch (0).refName == d.refName, "curves come back with the preset");
+        }
+        pf.deleteFile();
+        // A / B and undo keep each side's curves
+        const auto snd = q.captureSound();
+        q.toneMatchAction (0, "clear");
+        CHECK (! q.getToneMatch (0).hasRef && q.engine.getSlotExt (0, ExtBase + ExtHasRef) < 0.5f, "clear forgets both");
+        q.applySound (snd);
+        CHECK (q.getToneMatch (0).hasRef && q.getToneMatch (0).hasMine, "a stored sound puts its curves back");
+        // moving the slot takes the curves along
+        q.moveSlot (0, 3); q.engine.service(); runAudio (q, 4, bs, 2, sr, fin);
+        CHECK (q.getSlotType (3) == oc::FxToneMatch && q.getToneMatch (3).hasMine && ! q.getToneMatch (0).hasMine, "moving the slot keeps its curves");
+        q.moveSlot (3, 0); q.engine.service(); runAudio (q, 20, bs, 2, sr, fin);
+        // the slot card, English and Japanese
+        q.currentPresetName = "Tone Match"; q.markClean();
+        for (int lang = 0; lang < 2; ++lang)
+        {
+            if (lang == 1) oc_i18n::set (oc_i18n::Japanese);
+            std::unique_ptr<AudioProcessorEditor> ed (q.createEditor());
+            ed->setVisible (true);
+            for (int i = 0; i < 5; ++i) { runAudio (q, 6, bs, 2, sr, fin); MessageManager::getInstance()->runDispatchLoopUntil (40); }
+            auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
+            File f (outDir + (lang ? "/omnichain_v210_tonematch_ja.png" : "/omnichain_v210_tonematch.png")); f.deleteFile(); FileOutputStream os (f); PNGImageFormat().writeImageToStream (img, os);
+            std::printf ("wrote %s\n", f.getFullPathName().toRawUTF8());
+            ed.reset();
+            if (lang == 1) oc_i18n::set (oc_i18n::English);
+        }
+        // a factory preset has no curves
+        q.setCurrentProgram (0);
+        bool none = true; for (int sl = 0; sl < 8; ++sl) none &= ! q.getToneMatch (sl).hasRef && ! q.getToneMatch (sl).hasMine;
+        CHECK (none, "factory presets start without curves");
+        song.deleteFile();
+        CHECK (fin, "tone match audio stays finite");
+    }
+
     std::printf ("\n%s (%d failures)\n", failures ? "FAILED" : "ALL HOST TESTS OK", failures);
     return failures ? 1 : 0;
 }
