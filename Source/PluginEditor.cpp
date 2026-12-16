@@ -2493,15 +2493,73 @@ static void addInputModeItems (PopupMenu& m, OmniChainProcessor& proc, int first
 StandaloneBar::StandaloneBar (OmniChainProcessor& p) : proc (p)
 {
     addAndMakeVisible (inModeBtn);
-    inModeBtn.setTooltip ("Which inputs feed OmniChain. A guitar in input 1: Mono input 1, so you hear it in both ears.");
+    inModeBtn.setTooltip ("Which input of your audio interface your guitar is in. Pick one input and you hear it in both ears, with no hiss from the other inputs.");
     inModeBtn.onClick = [this]
     {
         PopupMenu m;
-        addInputModeItems (m, proc, 1);
         SafePointer<StandaloneBar> safe (this);
+       #if JucePlugin_Build_Standalone
+        // the interface's own inputs, one by one (whatever the driver shows, pairs or not): only the chosen ones are opened
+        if (auto* h = StandalonePluginHolder::getInstance())
+            if (auto* dev = h->deviceManager.getCurrentAudioDevice())
+            {
+                const auto names = dev->getInputChannelNames();
+                const auto active = dev->getActiveInputChannels();
+                const int nAct = active.countNumberOfSetBits(), im = proc.inputMode.load();
+                const int nIn = jmin (names.size(), 32);
+                m.addSectionHeader (dev->getName() + ": " + tr ("which input is your guitar in?"));
+                for (int c = 0; c < nIn; ++c)
+                {
+                    String label = tr ("Input " + String (c + 1));
+                    if (names[c].isNotEmpty() && ! names[c].equalsIgnoreCase (label)) label << "   (" << names[c] << ")";
+                    m.addItem (100 + c, label, true, nAct == 1 && active[c] && im != OmniChainProcessor::InMono2);
+                }
+                if (nIn >= 2)
+                {
+                    m.addSeparator();
+                    for (int c = 0; c + 1 < nIn; c += 2)
+                    {
+                        const bool both = nAct == 2 && active[c] && active[c + 1];
+                        const String pair = String (c + 1) + " + " + String (c + 2);
+                        m.addItem (300 + c, tr ("Inputs " + pair + " mixed (two guitars, or guitar + mic)"), true, both && im == OmniChainProcessor::InMonoMix);
+                        m.addItem (200 + c, tr ("Inputs " + pair + " in stereo (keyboards, stereo pedals)"), true, both && im == OmniChainProcessor::InStereo);
+                    }
+                }
+                m.addSeparator();
+                m.addItem (-1, tr ("Only the inputs you pick are opened, so an empty input adds no hiss."), false);
+                m.addItem (-1, tr ("Works with any audio interface. On Windows, its ASIO driver (Audio settings) gives the lowest latency."), false);
+                PopupMenu adv;
+                addInputModeItems (adv, proc, 1);
+                m.addSubMenu (tr ("Advanced: how the open inputs are used"), adv);
+            }
+       #endif
+        if (m.getNumItems() == 0) addInputModeItems (m, proc, 1);
         m.showMenuAsync (PopupMenu::Options().withTargetComponent (&inModeBtn), [safe] (int r)
         {
-            if (safe != nullptr && r >= 1 && r <= OmniChainProcessor::NumInputModes) safe->proc.inputMode = r - 1;
+            if (safe == nullptr) return;
+            if (r >= 1 && r <= OmniChainProcessor::NumInputModes) { safe->proc.inputMode = r - 1; return; }
+           #if JucePlugin_Build_Standalone
+            if (r >= 100 && r < 400)
+                if (auto* h = StandalonePluginHolder::getInstance())
+                {
+                    const int c = (r % 100);
+                    BigInteger chans;
+                    chans.setBit (c);
+                    int mode = OmniChainProcessor::InMono1;           // the one open input arrives first
+                    if (r >= 200) { chans.setBit (c + 1); mode = r >= 300 ? OmniChainProcessor::InMonoMix : OmniChainProcessor::InStereo; }
+                    auto setup = h->deviceManager.getAudioDeviceSetup();
+                    setup.inputChannels = chans;
+                    setup.useDefaultInputChannels = false;
+                    const auto err = h->deviceManager.setAudioDeviceSetup (setup, true);
+                    if (err.isNotEmpty())
+                    {
+                        AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, tr ("Input"), err);
+                        return;
+                    }
+                    safe->proc.inputMode = mode;
+                    h->saveAudioDeviceState();
+                }
+           #endif
         });
     };
     for (auto* b : { (Button*) &audioBtn, (Button*) &inputBtn, (Button*) &tapBtn, (Button*) &metroBtn, (Button*) &tunerBtn, (Button*) &recBtn, (Button*) &folderBtn, (Button*) &midiBtn }) addAndMakeVisible (*b);
@@ -2682,8 +2740,23 @@ void StandaloneBar::timerCallback()
    #endif
     {
         const int im = proc.inputMode.load();
-        inModeBtn.setButtonText (im == OmniChainProcessor::InMono1 ? "Mono 1" : im == OmniChainProcessor::InMono2 ? "Mono 2"
-                               : im == OmniChainProcessor::InMonoMix ? "Mono 1+2" : "Stereo");   // "Stereo" stays English: knobs share that name
+        String text = im == OmniChainProcessor::InMono1 ? "Mono 1" : im == OmniChainProcessor::InMono2 ? "Mono 2"
+                    : im == OmniChainProcessor::InMonoMix ? "Mono 1+2" : "Stereo";   // "Stereo" stays English: knobs share that name
+       #if JucePlugin_Build_Standalone
+        // in the app, name the interface's real input(s)
+        if (auto* h = StandalonePluginHolder::getInstance())
+            if (auto* dev = h->deviceManager.getCurrentAudioDevice())
+            {
+                const auto active = dev->getActiveInputChannels();
+                const int nAct = active.countNumberOfSetBits(), a = active.findNextSetBit (0), b = active.findNextSetBit (a + 1);
+                if (nAct == 0) text = tr ("No input");
+                else if (nAct == 1) text = tr ("In " + String (a + 1));
+                else if (nAct == 2 && im == OmniChainProcessor::InMono1) text = tr ("In " + String (a + 1));
+                else if (nAct == 2 && im == OmniChainProcessor::InMono2) text = tr ("In " + String (b + 1));
+                else if (nAct == 2) text = "In " + String (a + 1) + "+" + String (b + 1) + (im == OmniChainProcessor::InStereo ? " St" : "");
+            }
+       #endif
+        if (inModeBtn.getButtonText() != text) inModeBtn.setButtonText (text);
     }
     tunerBtn.setToggleState (proc.tunerOn.load(), dontSendNotification);
     recBtn.setToggleState (proc.isRecording(), dontSendNotification);
@@ -2726,7 +2799,7 @@ void StandaloneBar::resized()
     auto r = getLocalBounds().reduced (8, 6);
     audioBtn.setBounds (r.removeFromLeft (120)); r.removeFromLeft (8);
     inputBtn.setBounds (r.removeFromLeft (112)); r.removeFromLeft (4);
-    inModeBtn.setBounds (r.removeFromLeft (76)); r.removeFromLeft (10);
+    inModeBtn.setBounds (r.removeFromLeft (86)); r.removeFromLeft (8);
     bpm.setBounds (r.removeFromLeft (140)); r.removeFromLeft (6);
     tapBtn.setBounds (r.removeFromLeft (52)); r.removeFromLeft (22);
     metroBtn.setBounds (r.removeFromLeft (96)); r.removeFromLeft (6);
@@ -2816,6 +2889,14 @@ OmniChainPanel::OmniChainPanel (OmniChainProcessor& p) : proc (p)
     learnBanner.setTooltip ("Click to cancel MIDI learn");
     learnBanner.addMouseListener (this, false);
     addChildComponent (learnBanner);
+    inputBanner.setJustificationType (Justification::centred);
+    inputBanner.setFont (Font (13.0f, Font::bold));
+    inputBanner.setMinimumHorizontalScale (0.7f);
+    inputBanner.setColour (Label::backgroundColourId, Colour (0xff1f7a5a));
+    inputBanner.setColour (Label::textColourId, Colours::white);
+    inputBanner.setTooltip (tr ("Click: play that input in both ears. Right-click: keep stereo."));
+    inputBanner.addMouseListener (this, false);
+    addChildComponent (inputBanner);
     saveBtn.onClick = [this] { savePreset(); };
     loadBtn.onClick = [this] { showMoreMenu(); };
     saveBtn.setTooltip ("Save this sound by name (it appears in the preset list)");
@@ -3217,6 +3298,18 @@ bool OmniChainPanel::keyPressed (const KeyPress& k)
     return false;
 }
 
+void OmniChainPanel::mouseUp (const MouseEvent& e)
+{
+    if (e.eventComponent == &learnBanner) proc.midiMap.learnTarget.clear();
+    if (e.eventComponent == &inputBanner)
+    {
+        if (e.mods.isPopupMenu()) proc.oneSidedDismissed = true;
+        else proc.inputMode = proc.oneSidedInput.load() == 2 ? OmniChainProcessor::InMono2 : OmniChainProcessor::InMono1;
+        proc.oneSidedInput = 0;
+        inputBanner.setVisible (false);
+    }
+}
+
 void OmniChainPanel::timerCallback()
 {
     // history: an edit becomes one undo step once it has settled (mouse released, ~0.3 s quiet)
@@ -3238,6 +3331,22 @@ void OmniChainPanel::timerCallback()
             learnBanner.toFront (false);
         }
         learnBanner.setVisible (lt.isNotEmpty());
+    }
+    // a guitar heard in one ear only (stereo input, nothing on the other side): offer the fix
+    {
+        const int os = proc.oneSidedInput.load();
+        const bool show = os != 0 && ! proc.oneSidedDismissed.load();
+        if (show != inputBanner.isVisible())
+        {
+            if (show)
+            {
+                inputBanner.setText (tr ("Your guitar only comes in on input " + String (os) + ", so you hear it in one ear. Click to hear input "
+                                         + String (os) + " in both ears (right-click: keep stereo)"), dontSendNotification);
+                inputBanner.setBounds (getLocalBounds().removeFromTop (32).reduced (300, 4));
+                inputBanner.toFront (false);
+            }
+            inputBanner.setVisible (show);
+        }
     }
     // every ~4 s, while a NAM or IR slot is on screen, look for new captures in the Downloads folder (local only)
     if (++scanTicks >= 120)

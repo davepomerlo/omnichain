@@ -16,9 +16,11 @@ The app adds a toolbar the plugin doesn't need:
 * **Audio settings:** pick your interface, input channel, sample rate and buffer size. On Windows, choose your interface's
   **ASIO** driver for the lowest latency (or "Windows Audio (Exclusive Mode)" if it has none). Smaller buffers mean lower latency.
 * **Input:** your guitar input starts *muted* so laptop speakers can't feed back. Click it to turn it on. Use headphones or an interface.
-* **Mono 1 / Mono 2 / Mono 1+2 / Stereo** (next to Input): which inputs feed OmniChain. A guitar in input 1 of a
-  2-input interface (Scarlett 2i2 etc.): *Mono 1*, so it plays in both ears and the empty input 2 adds no hiss. Also in plugins
-  under **More > Input channels** (new instances start at Mono 1; projects from older versions keep Stereo).
+* **Input choice** (next to Input, shows e.g. *In 1*): lists your interface's own inputs one by one, any brand, any
+  driver. Pick the input your guitar is in and only that input is opened: it plays in both ears and empty inputs add no
+  hiss. Or two inputs mixed, or in stereo. In plugins: **More > Input channels** (new instances start at Mono 1; projects
+  from older versions keep Stereo) and the DAW's input setting (FL Studio: give the mixer track *In 1*, not the pair). If
+  OmniChain hears sound on one side only, a green bar offers to switch.
 * **Tempo + Tap:** sets the tempo for synced delays, tremolos, glitch, step filter and arpeggiator. Tap four times in time.
 * **Metronome** with volume. It's not recorded.
 * **Tuner:** a big, accurate tuner (within 0.2 cents in testing). The output is muted while it's open.

@@ -1269,6 +1269,59 @@ int main (int argc, char** argv)
         ip2.setCurrentProgram (1);
         CHECK (ip2.inputMode.load() == OmniChainProcessor::InMono1, "loading a preset keeps the input choice");
     }
+    // stereo input but the guitar only on input 1 (FL Studio fed "In 1 - In 2", an old project in Stereo): noticed
+    {
+        OmniChainProcessor ip;
+        ip.setPlayConfigDetails (2, 2, sr, bs);
+        ip.prepareToPlay (sr, bs);
+        ip.inputMode = OmniChainProcessor::InStereo;
+        Random rng (3);
+        auto feed = [&] (double secs, float rightLevel)
+        {
+            AudioBuffer<float> b (2, bs); MidiBuffer mb;
+            for (int k = 0; k < (int) (secs * sr / bs); ++k)
+            {
+                for (int i = 0; i < bs; ++i) { b.setSample (0, i, 0.2f * std::sin (0.03f * float (k * bs + i))); b.setSample (1, i, rightLevel * (rng.nextFloat() * 2.0f - 1.0f)); }
+                ip.processBlock (b, mb);
+            }
+        };
+        feed (2.0, 0.002f);
+        CHECK (ip.oneSidedInput.load() == 0, "one-sided input: not flagged after 2 s");
+        feed (4.0, 0.002f);
+        CHECK (ip.oneSidedInput.load() == 1, "stereo input with the guitar only on input 1 is noticed");
+        ip.inputMode = OmniChainProcessor::InMono1; feed (0.1, 0.002f);
+        CHECK (ip.oneSidedInput.load() == 0, "switching to input 1 clears the notice");
+        ip.inputMode = OmniChainProcessor::InStereo; feed (6.0, 0.15f);
+        CHECK (ip.oneSidedInput.load() == 0, "a real stereo source isn't flagged");
+    }
+    // only one input open (the app with just input 1, or 2, switched on): JUCE then gives the plugin a mono input bus.
+    // That used to leave the right ear silent.
+    {
+        OmniChainProcessor ip;
+        ip.setPlayConfigDetails (1, 2, sr, bs);
+        ip.prepareToPlay (sr, bs);
+        for (int s = 0; s < oc::kNumSlots; ++s) ip.param (s, "byp")->setValueNotifyingHost (1.0f);
+        for (int mode = 0; mode < OmniChainProcessor::NumInputModes; ++mode)
+        {
+            ip.inputMode = mode;
+            float worstL = 0.0f, worstR = 0.0f;
+            for (int k = 0; k < 60; ++k)
+            {
+                AudioBuffer<float> b (2, bs); MidiBuffer mb;
+                for (int i = 0; i < bs; ++i) { b.setSample (0, i, 0.3f * std::sin (0.05f * float (k * bs + i))); b.setSample (1, i, 0.5f); }  // ch 1 = junk
+                AudioBuffer<float> in; in.makeCopyOf (b);
+                ip.processBlock (b, mb);
+                if (k < 40) continue;
+                for (int i = 0; i < bs; ++i)
+                {
+                    worstL = jmax (worstL, std::abs (b.getSample (0, i) - in.getSample (0, i)));
+                    worstR = jmax (worstR, std::abs (b.getSample (1, i) - in.getSample (0, i)));
+                }
+            }
+            if (mode == OmniChainProcessor::InMono1 || mode == OmniChainProcessor::InStereo)
+                CHECK (worstL < 1.0e-3f && worstR < 1.0e-3f, String ("one input open (" + OmniChainProcessor::inputModeName (mode) + "): heard in both ears").toRawUTF8());
+        }
+    }
 
     // v2.9 bass: Amp + Cab's cab list grew (old projects and their snapshots keep their cabinet), crossover routing is
     // saved, bass cab IRs lower the Cab IR Loader's Low Cut, the bass presets play

@@ -252,6 +252,24 @@ void OmniChainProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& m
     currentBpm.store ((float) ctx.bpm, std::memory_order_relaxed);
 
     float* L = buffer.getWritePointer (0);
+    if (numIn >= 2 && numOut >= 2 && inputMode.load (std::memory_order_relaxed) == InStereo && ! oneSidedDismissed.load (std::memory_order_relaxed))
+    {
+        // is one side playing and the other (nearly) silent? Then a mono guitar is only heard in one ear
+        const float* inR = buffer.getReadPointer (1);
+        double sl = 0.0, sr2 = 0.0;
+        for (int i = 0; i < n; ++i) { sl += (double) L[i] * L[i]; sr2 += (double) inR[i] * inR[i]; }
+        const float k = 1.0f - std::exp (-(float) n / (0.5f * (float) ctx.sampleRate));
+        inEnergyL += k * ((float) (sl / n) - inEnergyL);
+        inEnergyR += k * ((float) (sr2 / n) - inEnergyR);
+        const float hi = jmax (inEnergyL, inEnergyR), lo = jmin (inEnergyL, inEnergyR);
+        if (hi > 1.0e-5f && lo < hi * 1.0e-2f) oneSideSecs += n / ctx.sampleRate;      // playing (> -50 dB), other side 20 dB down
+        else if (hi > 1.0e-5f) oneSideSecs = 0.0;
+        if (oneSideSecs > 4.0) oneSidedInput.store (inEnergyL >= inEnergyR ? 1 : 2, std::memory_order_relaxed);
+    }
+    else if (oneSideSecs != 0.0 || oneSidedInput.load (std::memory_order_relaxed) != 0)
+    {
+        oneSideSecs = 0.0; inEnergyL = inEnergyR = 0.0f; oneSidedInput.store (0, std::memory_order_relaxed);
+    }
     if (numIn >= 2 && numOut >= 2)
     {
         float* inR = buffer.getWritePointer (1);

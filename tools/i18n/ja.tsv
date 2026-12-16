@@ -382,7 +382,6 @@ Stereo: keyboards, stereo pedals, a stereo track	ステレオ: キーボード�
 Mono 1	モノ1
 Mono 2	モノ2
 Mono 1+2	モノ1+2
-Which inputs feed OmniChain. A guitar in input 1: Mono input 1, so you hear it in both ears.	OmniChainに送る入力。ギターが入力1なら「モノ1」で両耳から聞こえます。
 Bass drive and DI: the lows below Low Keep stay clean, Blend mixes in grit above them, then a 4-band bass EQ and a bass cab.	ベース用ドライブ兼DI。Low Keepより下の低域はクリーンのまま、その上にBlendで歪みを混ぜ、4バンドのベースEQとベースキャビネットへ。
 Paths get	パスへの信号
 Everything (full range)	全帯域（そのまま）
@@ -690,3 +689,15 @@ Tuner on / off	チューナー オン / オフ
 Metronome on / off	メトロノーム オン / オフ
 Record / stop recording	録音 / 録音停止
 Tap tempo	タップテンポ
+Which input of your audio interface your guitar is in. Pick one input and you hear it in both ears, with no hiss from the other inputs.	ギターをつないだオーディオインターフェースの入力。1つ選ぶと両耳から聞こえ、他の入力のノイズも入りません。
+which input is your guitar in?	ギターはどの入力？
+Input #	入力#
+Inputs # + # mixed (two guitars, or guitar + mic)	入力# + #をミックス（ギター2本、またはギター + マイク）
+Inputs # + # in stereo (keyboards, stereo pedals)	入力# + #をステレオで（キーボード、ステレオペダル）
+Only the inputs you pick are opened, so an empty input adds no hiss.	選んだ入力だけを開くので、空いている入力のノイズは入りません。
+Works with any audio interface. On Windows, its ASIO driver (Audio settings) gives the lowest latency.	どのオーディオインターフェースでも使えます。Windowsでは、そのASIOドライバー（オーディオ設定）が最も低レイテンシーです。
+Advanced: how the open inputs are used	詳細：開いている入力の使い方
+No input	入力なし
+In #	入力#
+Click: play that input in both ears. Right-click: keep stereo.	クリック：その入力を両耳で鳴らします。右クリック：ステレオのまま。
+Your guitar only comes in on input #, so you hear it in one ear. Click to hear input # in both ears (right-click: keep stereo)	ギターは入力#だけに来ているため片耳でしか聞こえません。クリックで入力#を両耳で鳴らします（右クリック：ステレオのまま）
