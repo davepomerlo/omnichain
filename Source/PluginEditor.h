@@ -622,7 +622,7 @@ public:
     void showScale (float s);
     bool isInterestedInFileDrag (const juce::StringArray& files) override;
     void filesDropped (const juce::StringArray& files, int, int) override;
-    void mouseUp (const juce::MouseEvent& e) override { if (e.eventComponent == &learnBanner) proc.midiMap.learnTarget.clear(); }
+    void mouseUp (const juce::MouseEvent& e) override;
 private:
 
     OmniChainProcessor& proc;
@@ -644,7 +644,7 @@ private:
     void mouseDown (const juce::MouseEvent&) override { userTouched = true; }
     void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override { userTouched = true; }
     bool keyPressed (const juce::KeyPress& k) override;
-    juce::Label learnBanner;
+    juce::Label learnBanner, inputBanner;
     juce::ComboBox sizeBox;
     ocui::Knob inKnob, mixKnob, outKnob;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> inAtt, mixAtt, outAtt;

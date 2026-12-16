@@ -128,6 +128,10 @@ public:
     enum InputMode { InMono1 = 0, InMono2, InMonoMix, InStereo, NumInputModes };
     std::atomic<int> inputMode { InMono1 };
     static juce::String inputModeName (int mode);
+    // Stereo input with sound on one side only for a few seconds (a guitar in input 1, nothing in input 2): 1 = only
+    // input 1 / left, 2 = only input 2 / right. The editor offers to switch to that input in both ears.
+    std::atomic<int> oneSidedInput { 0 };
+    std::atomic<bool> oneSidedDismissed { false };
 
     // ---- MIDI footswitches / pedals (standalone app and OmniChain MIDI) ----
     MidiMap midiMap;
@@ -388,6 +392,8 @@ private:
     std::atomic<float> cpuLoad { 0.0f };
     double cpuNs = 0.0; int cpuN = 0;
     bool drumsWasOn = false;
+    float inEnergyL = 0.0f, inEnergyR = 0.0f;
+    double oneSideSecs = 0.0;
     oc::practice::Stretcher stretcher;
     std::unique_ptr<juce::AudioBuffer<float>> backingBuf;
     std::atomic<juce::AudioBuffer<float>*> backingActive { nullptr };
