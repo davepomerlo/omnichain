@@ -271,6 +271,9 @@ void Engine::runModulators (int n, const Context& ctx)
     for (int s = 0; s < kNumSlots; ++s) for (int k = 0; k < kParamsPerSlot; ++k) modOffset[s][k].store (modNow[s][k], std::memory_order_relaxed);
 }
 
+// louder than +36 dBFS: no effect does that on purpose
+constexpr float kRunaway = 64.0f;
+
 void Engine::processSlot (int si, float* L, float* R, int n, const Context& ctx)
 {
     const float fadeStep = 1.0f / (0.006f * float (sr));
@@ -380,10 +383,15 @@ void Engine::processSlot (int si, float* L, float* R, int n, const Context& ctx)
     }
     fx->process (wl, wr, n, s.frozen, ctx);
 
-    // safety net: a misbehaving effect never reaches the speakers
-    float chk = 0.0f;
-    for (int i = 0; i < n; i += 7) chk += wl[i] + wr[i];
-    if (! std::isfinite (chk) || ! std::isfinite (wl[n - 1]) || ! std::isfinite (wr[n - 1]))
+    // safety net: a misbehaving effect never reaches the speakers. Every sample is checked: a single bad one that got
+    // through would poison the filters of every effect after it, and that noise wouldn't stop until the app restarts.
+    bool bad = false;
+    for (int i = 0; i < n; ++i)
+    {
+        const float a = wl[i], b = wr[i];
+        if (! (std::fabs (a) <= kRunaway) || ! (std::fabs (b) <= kRunaway)) { bad = true; break; }   // also catches NaN
+    }
+    if (bad)
     {
         fx->reset();
         std::memcpy (wl, L, sizeof (float) * (size_t) n);

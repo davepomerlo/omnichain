@@ -1269,6 +1269,34 @@ int main (int argc, char** argv)
         ip2.setCurrentProgram (1);
         CHECK (ip2.inputMode.load() == OmniChainProcessor::InMono1, "loading a preset keeps the input choice");
     }
+    // a bad sample (NaN / infinity, e.g. from a faulty driver or effect) never sticks: it used to be possible for one to
+    // slip past the per-slot check and leave every filter after it making static until the app was closed
+    {
+        OmniChainProcessor bp;
+        bp.setPlayConfigDetails (2, 2, sr, bs);
+        bp.prepareToPlay (sr, bs);
+        bp.setSlotType (0, oc::FxLooper, true); bp.setSlotType (1, oc::FxAmp, true); bp.setSlotType (2, oc::FxDelay, true); bp.setSlotType (3, oc::FxReverb, true);
+        bool allFinite = true; double lateRms = 0; long cnt = 0; int64 t = 0;
+        AudioBuffer<float> b (2, bs); MidiBuffer mb;
+        const int blocks = (int) (4.0 * sr / bs);
+        for (int k = 0; k < blocks; ++k)
+        {
+            for (int i = 0; i < bs; ++i, ++t)
+            {
+                float x = 0.2f * std::sin (0.05f * float (t));
+                if (t == 1003 || t == 20001) x = std::numeric_limits<float>::quiet_NaN();
+                if (t == 9005) x = std::numeric_limits<float>::infinity();
+                b.setSample (0, i, x); b.setSample (1, i, x);
+            }
+            bp.processBlock (b, mb);
+            for (int c = 0; c < 2; ++c) for (int i = 0; i < bs; ++i) allFinite &= std::isfinite (b.getSample (c, i));
+            if (k > blocks - (int) (sr / bs)) for (int i = 0; i < bs; ++i) { lateRms += b.getSample (0, i) * b.getSample (0, i); ++cnt; }
+        }
+        lateRms = std::sqrt (lateRms / jmax (1L, cnt));
+        std::printf ("bad samples in: output rms in the last second %.3f\n", lateRms);
+        CHECK (allFinite, "NaN / infinity in the input never reaches the output");
+        CHECK (lateRms > 0.01 && lateRms < 2.0, "the sound comes back to normal after bad samples");
+    }
     // stereo input but the guitar only on input 1 (FL Studio fed "In 1 - In 2", an old project in Stereo): noticed
     {
         OmniChainProcessor ip;

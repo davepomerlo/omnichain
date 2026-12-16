@@ -506,6 +506,21 @@ int main (int argc, char** argv)
             double b2 = 0; r.run (len, silence, true, &b2);
             check ((int) r.ts (0, TsUndo) == 0 && std::fabs (b2 - base) < 0.01, "undo all the way back to the first take");
         }
+        // b2. a bad input sample (NaN / infinity / huge) is not kept in the loop, and dubs never run away
+        {
+            Rig r (sr, lbs);
+            auto nasty = [&] (int64_t t) { if (t % 4999 == 17) return std::numeric_limits<float>::quiet_NaN(); if (t % 7919 == 5) return 1.0e30f; return 0.3f * (float) std::sin (k2Pi * 220.0 * double (t) / sr); };
+            r.cmd (CmdMain); r.run (1.0, nasty); r.cmd (CmdMain); r.run (0.01, silence);
+            for (int k = 0; k < 4; ++k) { r.cmd (CmdMain); r.run (1.0, nasty); r.cmd (CmdMain); r.run (0.01, silence); }
+            bool fin = true; float pk = 0;
+            for (int k = 0; k < (int) (1.0 * sr / lbs); ++k)
+            {
+                r.run ((double) lbs / sr, silence);
+                for (int i = 0; i < lbs; ++i) { fin &= std::isfinite (r.L[(size_t) i]) && std::isfinite (r.R[(size_t) i]); pk = std::max (pk, std::fabs (r.L[(size_t) i])); }
+            }
+            std::printf ("  looper   after bad input and 4 dubs: peak %.2f\n", pk);
+            check (fin && pk < 3.0f, "bad input samples never stay in the loop");
+        }
         // c. quantize to the bar (120 bpm, 4/4: a bar is 2 s), late presses forgiven
         {
             Rig r (sr, lbs); r.ext[OptQuant] = 2;

@@ -20,6 +20,8 @@ enum PageState : uint8_t { PFree = 0, PLive, PUndo, PRedo };
 struct PageMeta { uint8_t state = PFree; int8_t track = -1; int layer = 0; int idx = 0; float peak = 0.0f; };
 enum When { WhenNow = 0, WhenClock, WhenMasterWrap, WhenOwnWrap };
 enum StopHow { StopInstant = 0, StopFade, StopTape, StopAtEnd };
+// what goes into the loop memory: never NaN / infinity, never absurdly loud (one bad sample would loop forever)
+inline float safeSample (float x) { return std::fabs (x) <= 16.0f ? x : 0.0f; }   // NaN fails the test too
 inline double posMod (double a, double m) { const double r = std::fmod (a, m); return r < 0.0 ? r + m : r; }
 constexpr int CmdRecNow = 200;   // internal: the Mode knob turned to Record
 }
@@ -69,6 +71,9 @@ struct LooperFx final : Effect
         const double bytesPerPage = double (kPage) * 2.0 * sizeof (float);
         poolPages = std::max (16, (int) std::min (kMemoryBytes / bytesPerPage, std::ceil (kMaxMinutes * 60.0 * sr / kPage)));
         pool.reset (new float[(size_t) poolPages * kPage * 2]);   // not cleared: a page is always written before it is read
+       #ifdef OC_LOOPER_POISON
+        std::fill (pool.get(), pool.get() + (size_t) poolPages * kPage * 2, 1000.0f);   // tests: unwritten audio stands out
+       #endif
         meta.assign ((size_t) poolPages, PageMeta{});
         freeList.resize ((size_t) poolPages);
         for (int i = 0; i < poolPages; ++i) freeList[(size_t) i] = poolPages - 1 - i;
@@ -185,6 +190,7 @@ struct LooperFx final : Effect
     // ------------------------------------------------------------------ audio in the pages
     void put (Track& t, int f, float a, float b)
     {
+        a = safeSample (a); b = safeSample (b);
         float* d = at (t, f); d[0] = a; d[kPage] = b;
         auto& m = meta[(size_t) t.table[(size_t) (f >> kPageBits)]];
         m.peak = std::max (m.peak, std::max (std::fabs (a), std::fabs (b)));
@@ -219,8 +225,8 @@ struct LooperFx final : Effect
     {
         const int p = cow (t, ti, f >> kPageBits);
         float* d = pg (p) + (f & (kPage - 1));
-        if (dubMode == 1) { d[0] = a; d[kPage] = b; }
-        else { d[0] = d[0] * keep + a; d[kPage] = d[kPage] * keep + b; }
+        if (dubMode == 1) { d[0] = safeSample (a); d[kPage] = safeSample (b); }
+        else { d[0] = safeSample (d[0] * keep + a); d[kPage] = safeSample (d[kPage] * keep + b); }
         auto& m = meta[(size_t) p];
         m.peak = std::max (m.peak, std::max (std::fabs (d[0]), std::fabs (d[kPage])));
     }
