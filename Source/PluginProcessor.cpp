@@ -408,6 +408,32 @@ void OmniChainProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& m
     }
     metroWasOn = metro;
     if (! metro) metroLastBeat = std::numeric_limits<int64>::min();
+    finalSafety (buffer, n, numOut);
+}
+
+// the very last step: no NaN / infinity ever reaches the audio driver (on Windows that becomes loud static that only
+// stops when the app is closed). In the app, anything over full scale is rounded off instead of hard-clipping in the
+// interface; in a DAW the level is left alone (the DAW's mixer has headroom).
+void OmniChainProcessor::finalSafety (AudioBuffer<float>& buffer, int n, int numOut)
+{
+    const bool app = isStandalone();
+    bool hadBad = false;
+    for (int ch = 0; ch < numOut; ++ch)
+    {
+        float* d = buffer.getWritePointer (ch);
+        for (int i = 0; i < n; ++i)
+        {
+            float x = d[i];
+            if (! (x == x) || std::abs (x) > 1.0e6f) { x = 0.0f; hadBad = true; }
+            if (app)
+            {
+                const float a = std::abs (x);
+                if (a > 0.9f) x = std::copysign (0.9f + 0.1f * std::tanh ((a - 0.9f) * 10.0f), x);
+            }
+            d[i] = x;
+        }
+    }
+    if (hadBad) badOutputBlocks.fetch_add (1, std::memory_order_relaxed);
 }
 
 String OmniChainProcessor::inputModeName (int mode)
