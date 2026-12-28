@@ -3846,6 +3846,7 @@ std::unique_ptr<Effect> createEffect (int type)
         case FxMicRoom:    e = createMicRoom(); break;
         case FxHarmony:    e = createHarmony(); break;
         case FxCapo:       e = createCapo(); break;
+        case FxIrReverb:   e = createIrReverb(); break;
         default:           e.reset (new NoneFx()); type = FxNone; break;
     }
     e->type = type;
@@ -3857,7 +3858,7 @@ bool typeHasTails (int type)
     static const std::vector<bool> table = []
     {
         std::vector<bool> t ((size_t) NumEffectTypes, false);
-        for (int i = 0; i < NumEffectTypes; ++i) if (typeUsesResource (i) == false) t[(size_t) i] = createEffect (i)->tails;
+        for (int i = 0; i < NumEffectTypes; ++i) if (i != FxNam) t[(size_t) i] = createEffect (i)->tails;
         return t;
     }();
     return type >= 0 && type < NumEffectTypes && table[(size_t) type];

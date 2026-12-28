@@ -178,6 +178,7 @@ Empty slot - pick an effect.	空のスロット - エフェクトを選んでく
 +  pick an effect above	+  上でエフェクトを選ぶ
 or drop a slot, a .wav IR or a .nam model here	またはスロット、.wav IR、.nam モデルをここにドロップ
 Load a NAM model	NAMモデルを読み込む
+Load a reverb impulse response	リバーブのインパルスレスポンスを読み込む
 Load a cabinet impulse response	キャビネットのインパルスレスポンスを読み込む
 Pick from the factory library or your own files, browse TONE3000, or import downloads (you can also drag a file onto this slot)	ファクトリーライブラリや自分のファイルから選ぶ、TONE3000をブラウズ、ダウンロードを読み込む（ファイルをこのスロットにドラッグしてもOK）
 Pick from the factory library or load your own file (you can also drag a file onto this slot)	ファクトリーライブラリから選ぶか自分のファイルを読み込む（ファイルをこのスロットにドラッグしてもOK）
@@ -281,6 +282,7 @@ Bit depth and sample-rate reduction with clock jitter.	クロックジッター�
 Tempo-locked random stutter, reverse and tape-stop machine.	テンポに同期するランダムなスタッター、リバース、テープストップ。
 Scatters pitched / reversed grains of your playing into a cloud.	演奏をピッチ変化 / 逆再生した粒にして雲のように散らします。
 Mid/side width, mono-bass, Haas widening and pan.	ミッド/サイドの幅、低域のモノラル化、ハース効果の広がりとパン。
+Real spaces from impulse responses (.wav) up to 20 seconds long: halls, chambers, caves, plates.	インパルスレスポンス（.wav、最長20秒）による本物の空間の響き。ホール、石室、洞窟、プレートなど。
 Load any cabinet impulse response (.wav), or blend two - zero-latency convolution.	好きなキャビネットのインパルスレスポンス（.wav）を読み込み、2つのブレンドも可能。ゼロレイテンシーのコンボリューション。
 Neural Amp Modeler: real amps and pedals captured by AI (.nam files).	Neural Amp Modeler: AIでキャプチャした実機のアンプとペダル（.nam ファイル）。
 Rock the Pedal knob with an expression pedal, or let it sweep by itself.	エクスプレッションペダルでPedalノブを動かすか、自動でスイープさせます。

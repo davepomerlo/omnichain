@@ -882,7 +882,7 @@ void SlotCard::showLoadMenu()
 
 void SlotCard::importFiles (const Array<File>& files)
 {
-    const bool nam = proc.getSlotType (index) == oc::FxNam || (proc.getSlotType (index) != oc::FxCabIR
+    const bool nam = proc.getSlotType (index) == oc::FxNam || (proc.getSlotType (index) != oc::FxCabIR && proc.getSlotType (index) != oc::FxIrReverb
                      && std::any_of (files.begin(), files.end(), [] (const File& f) { return OmniChainProcessor::isNamFile (f) || f.hasFileExtension ("zip"); }));
     auto added = OmniChainProcessor::importToneFiles (files, nam);
     if (added.isEmpty() && ! nam) added = OmniChainProcessor::importToneFiles (files, true);
@@ -998,7 +998,7 @@ void SlotCard::openFileChooser (bool second)
     File start = proc.getSlotFile (index).getParentDirectory();
     if (! start.isDirectory()) start = proc.lastFileFolder;
     if (! start.isDirectory()) start = OmniChainProcessor::getContentFolder (nam);
-    chooser = std::make_unique<FileChooser> (nam ? "Load a NAM model" : (second ? "Second impulse response to blend (B)" : "Load a cabinet impulse response"), start,
+    chooser = std::make_unique<FileChooser> (nam ? "Load a NAM model" : (second ? "Second impulse response to blend (B)" : proc.getSlotType (index) == oc::FxIrReverb ? "Load a reverb impulse response" : "Load a cabinet impulse response"), start,
                                              nam ? "*.nam" : "*.wav;*.aif;*.aiff;*.flac");
     SafePointer<SlotCard> safe (this);
     chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles, [safe, second] (const FileChooser& fc)
@@ -1596,7 +1596,7 @@ StringArray PresetBrowser::tagsFor (const String& name, const Array<int>& types,
     if (! driven || n.contains ("clean")) t.add ("Clean");
     if (driven) t.add ("Drive");
     if (high) t.add ("High gain");
-    if (has ({ oc::FxReverb, oc::FxFreeze, oc::FxGranular, oc::FxGhostVerb, oc::FxDream, oc::FxMicroverse, oc::FxSwell })
+    if (has ({ oc::FxReverb, oc::FxFreeze, oc::FxGranular, oc::FxGhostVerb, oc::FxDream, oc::FxMicroverse, oc::FxSwell, oc::FxIrReverb })
         || n.contains ("ambient") || n.contains ("shimmer") || n.contains ("pad") || n.contains ("cathedral") || n.contains ("bloom")) t.add ("Ambient");
     if (has ({ oc::FxDelay, oc::FxSpiral, oc::FxChaos })) t.add ("Delay");
     if (cat (oc::CatMod)) t.add ("Modulation");

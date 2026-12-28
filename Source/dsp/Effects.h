@@ -79,6 +79,8 @@ enum EffectType
     FxBassPre,
     // Added in 2.10
     FxToneMatch, FxMicRoom, FxHarmony, FxCapo,
+    // Added in 2.11
+    FxIrReverb,
     NumEffectTypes
 };
 
@@ -144,7 +146,8 @@ struct IrResource final : Resource
     std::string nameB;
 };
 
-inline bool typeUsesResource (int t) { return t == FxCabIR || t == FxNam; }
+inline bool typeUsesResource (int t) { return t == FxCabIR || t == FxNam || t == FxIrReverb; }
+constexpr double kMaxCabIrSeconds = 2.0, kMaxIrReverbSeconds = 20.0;   // how much of an IR file is read
 
 class Effect
 {
@@ -179,6 +182,7 @@ std::unique_ptr<Effect> createNamEffect();   // NamEffect.cpp
 std::unique_ptr<Effect> createLooper();      // Looper.cpp
 std::unique_ptr<Effect> createToneMatch();   // ToneMatch.cpp
 std::unique_ptr<Effect> createMicRoom();     // MicRoom.cpp
+std::unique_ptr<Effect> createIrReverb();    // IrReverb.cpp
 std::unique_ptr<Effect> createHarmony();     // SmartPitch.cpp
 std::unique_ptr<Effect> createCapo();        // SmartPitch.cpp
 } // namespace oc

@@ -1431,13 +1431,13 @@ File OmniChainProcessor::getContentFolder (bool nam)
     return f;
 }
 
-std::shared_ptr<const oc::Resource> OmniChainProcessor::loadIr (const File& f, String& error)
+std::shared_ptr<const oc::Resource> OmniChainProcessor::loadIr (const File& f, String& error, double maxSeconds)
 {
     std::unique_ptr<AudioFormatReader> reader (formats.createReaderFor (f));
     if (reader == nullptr) { error = "Can't read this audio file."; return nullptr; }
     if (reader->sampleRate <= 0 || reader->lengthInSamples <= 0) { error = "Empty audio file."; return nullptr; }
     if (! (reader->sampleRate >= 8000.0 && reader->sampleRate <= 384000.0)) { error = "This file's sample rate makes no sense; it may be damaged."; return nullptr; }
-    const int len = (int) jmin<int64> (reader->lengthInSamples, (int64) (reader->sampleRate * 2.0));
+    const int len = (int) jmin<int64> (reader->lengthInSamples, (int64) (reader->sampleRate * maxSeconds));
     const int nch = (int) jmin<unsigned int> (2u, reader->numChannels);
     AudioBuffer<float> buf (nch, len);
     reader->read (&buf, 0, len, 0, true, nch > 1);
@@ -1455,11 +1455,22 @@ std::shared_ptr<const oc::Resource> OmniChainProcessor::loadIr (const File& f, S
     return ir;
 }
 
+static double irFileSeconds (AudioFormatManager& fm, const File& f)
+{
+    std::unique_ptr<AudioFormatReader> reader (fm.createReaderFor (f));
+    return reader != nullptr && reader->sampleRate > 0 ? (double) reader->lengthInSamples / reader->sampleRate : 0.0;
+}
+
 bool OmniChainProcessor::loadSlotFile (int slot, const File& f)
 {
     const bool nam = isNamFile (f);
     if (! nam && ! isIrFile (f)) { slotError[slot] = "Unsupported file type: " + f.getFileName(); return false; }
     if (! f.existsAsFile()) { slotError[slot] = "File not found: " + f.getFileName(); return false; }
+    // An IR goes to the effect that is there. Any other slot becomes a Cab IR Loader, or an IR Reverb when the file is
+    // longer than a cabinet ever rings.
+    const int cur = getSlotType (slot);
+    const int type = nam ? oc::FxNam : (cur == oc::FxCabIR || cur == oc::FxIrReverb) ? cur
+                         : irFileSeconds (formats, f) > oc::kMaxCabIrSeconds ? oc::FxIrReverb : oc::FxCabIR;
     std::shared_ptr<const oc::Resource> res;
     String err;
     if (nam)
@@ -1469,7 +1480,7 @@ bool OmniChainProcessor::loadSlotFile (int slot, const File& f)
     }
     else
     {
-        res = loadIr (f, err);
+        res = loadIr (f, err, type == oc::FxIrReverb ? oc::kMaxIrReverbSeconds : oc::kMaxCabIrSeconds);
         // a second IR to blend with (B) stays with the slot while A changes
         const auto fb = resolveLibraryFile (getSlotFileB (slot));
         if (res != nullptr && getSlotType (slot) == oc::FxCabIR && fb.existsAsFile())
@@ -1485,7 +1496,6 @@ bool OmniChainProcessor::loadSlotFile (int slot, const File& f)
     }
     if (res == nullptr) { slotError[slot] = err; return false; }
 
-    const int type = nam ? oc::FxNam : oc::FxCabIR;
     if (getSlotType (slot) != type) setSlotType (slot, type, true);
     engine.setSlotResource (slot, res);
     setSlotPath (slot, f.getFullPathName());
@@ -1594,6 +1604,12 @@ String OmniChainProcessor::getSlotFileText (int slot, int& severity)
         txt << "  |  " << String::fromUTF8 (res->detail.c_str()) << ", CPU " << String (jmax (1, roundToInt (res->cpuPct))) << "%";
         if (res->cpuPct > 12.0f) { severity = 1; txt << " (heavy: try a lite / feather version)"; }
     }
+    if (getSlotType (slot) == oc::FxIrReverb)
+        if (auto ir = std::dynamic_pointer_cast<const oc::IrResource> (res))
+            txt << "  |  " << String ((double) ir->ch[0].size() / ir->sampleRate, 1) << " s";
+    if (getSlotType (slot) == oc::FxCabIR)
+        if (auto ir = std::dynamic_pointer_cast<const oc::IrResource> (res))
+            if ((double) ir->ch[0].size() >= ir->sampleRate * oc::kMaxCabIrSeconds - 1.0) { severity = 1; txt << "  |  long IR: use the IR Reverb effect to hear all of it"; }
     const double sr = engine.getSampleRate();
     if (getSlotType (slot) == oc::FxNam && sr > 0 && std::abs (sr - res->sampleRate) > 1.0)
     {
