@@ -147,7 +147,7 @@ struct IrResource final : Resource
 };
 
 inline bool typeUsesResource (int t) { return t == FxCabIR || t == FxNam || t == FxIrReverb; }
-constexpr double kMaxCabIrSeconds = 2.0, kMaxIrReverbSeconds = 20.0;   // how much of an IR file is read
+constexpr double kMaxCabIrSeconds = 2.0, kMaxIrReverbSeconds = 120.0;   // how much of an IR file is read
 
 class Effect
 {

@@ -1168,7 +1168,7 @@ int main (int argc, char** argv)
         auto worstError = [&] (int type, const IrResource& ir, const float* v, double slope, int usedLen)
         {
             auto fx = createEffect (type); fx->resource = std::make_shared<IrResource> (ir); fx->prepare (sr, 700);
-            const int len = (int) ir.ch[0].size(), total = std::min (len, 200000) + 30000;
+            const int len = (int) ir.ch[0].size(), total = std::min (len, 420000) + 30000;
             std::vector<float> x[2]; Rng rng (31);
             for (auto& c : x) c.assign ((size_t) total, 0.0f);
             std::vector<int> at;
@@ -1190,7 +1190,7 @@ int main (int argc, char** argv)
             return worst;
         };
         const float open[kParamsPerSlot] = { 100, 0, 20, 20000, 100, 0 };
-        for (int len : { 1, 100, 129, 8192, 8193, 12289, 60000, 480000 })
+        for (int len : { 1, 100, 129, 8192, 8193, 12289, 60000, 131072, 131073, 480000 })
         {
             const double e = worstError (FxIrReverb, *noiseIr (sr, len, len / sr, true, 11), open, 0.0, len);
             std::printf ("  ir reverb, %6d samples: max error vs direct %.1e\n", len, e);
@@ -1206,24 +1206,24 @@ int main (int argc, char** argv)
             check (best < 5.0e-6, "Decay shortens the tail evenly");
         }
         {
-            // 25 s file: 20 s are used, and a 44.1 kHz file keeps its length and pitch at 48 kHz
+            // 130 s file: 2 minutes are used, and a 44.1 kHz file keeps its length and pitch at 48 kHz
             auto fx = createEffect (FxIrReverb); auto ir = std::make_shared<IrResource>(); ir->sampleRate = 44100;
-            ir->ch[0].assign (44100 * 25, 0.0f); ir->ch[0][0] = 1.0f; ir->ch[0][44100 * 15] = 0.5f; ir->ch[0][44100 * 22] = 0.5f;
+            ir->ch[0].assign (44100 * 130, 0.0f); ir->ch[0][0] = 1.0f; ir->ch[0][44100 * 97] = 0.5f; ir->ch[0][44100 * 125] = 0.5f;
             fx->resource = ir; fx->prepare (sr, bs);
             std::vector<float> L (bs), R (bs); Context ctx; ctx.sampleRate = sr; float pk = 0, late = 0; int at = 0;
-            for (int pos = 0; pos < int (sr * 24); pos += bs)
+            for (int pos = 0; pos < int (sr * 128); pos += bs)
             {
                 for (int i = 0; i < bs; ++i) L[(size_t) i] = R[(size_t) i] = pos + i == 0 ? 1.0f : 0.0f;
                 fx->process (L.data(), R.data(), bs, open, ctx);
                 for (int i = 0; i < bs; ++i)
                 {
                     const float a = std::fabs (L[(size_t) i]);
-                    if (pos + i > 1000 && pos + i < int (sr * 20) && a > pk) { pk = a; at = pos + i; }
-                    if (pos + i > int (sr * 20)) late = std::max (late, a);
+                    if (pos + i > 1000 && pos + i < int (sr * 120) && a > pk) { pk = a; at = pos + i; }
+                    if (pos + i > int (sr * 120)) late = std::max (late, a);
                 }
             }
-            std::printf ("  ir reverb, 44.1 kHz file: the echo at 15 s arrives at %.4f s\n", at / sr);
-            check (std::abs (at - int (sr * 15)) <= 1 && late < 1.0e-4f, "20 s at most, timing kept when resampling");
+            std::printf ("  ir reverb, 44.1 kHz file: the echo at 97 s arrives at %.4f s\n", at / sr);
+            check (std::abs (at - int (sr * 97)) <= 1 && late < 1.0e-4f, "2 minutes at most, timing kept when resampling");
         }
         {
             // no IR loaded: the sound passes; with one, bypass lets the tail ring on
@@ -1233,21 +1233,55 @@ int main (int argc, char** argv)
             check (L[3] == 0.1f * 3.0f && typeHasTails (FxIrReverb), "no IR: sound passes; counts as an effect with a tail");
         }
         {
-            // CPU, and the most expensive single buffer, with a 17 s IR
-            auto fx = createEffect (FxIrReverb); fx->resource = noiseIr (sr, int (sr * 17), 14.0, true, 14); fx->prepare (sr, 128);
+            // silence, reset, then the same input again: identical (reset leaves nothing behind)
+            auto fx = createEffect (FxIrReverb); fx->resource = noiseIr (sr, int (sr * 6), 5.0, true, 16); fx->prepare (sr, 512);
+            Context ctx; ctx.sampleRate = sr; std::vector<float> first; bool same = true;
+            for (int pass = 0; pass < 2; ++pass)
+            {
+                Rng rng (8); fx->reset(); size_t k = 0;
+                for (int b = 0; b < int (sr * 9 / 512); ++b)
+                {
+                    float L[512], R[512]; for (int i = 0; i < 512; ++i) { L[i] = rng.bi(); R[i] = rng.bi(); }
+                    fx->process (L, R, 512, open, ctx);
+                    for (int i = 0; i < 512; ++i, ++k) { if (pass == 0) first.push_back (L[i]); else same &= first[k] == L[i]; }
+                }
+            }
+            check (same, "reset leaves nothing behind");
+        }
+        {
+            // a very short IR with the strongest Decay cut, then opened up again: finite, and back to the exact sound
+            auto fx = createEffect (FxIrReverb); auto ir = noiseIr (sr, int (sr * 5), 0.25, true, 17); fx->resource = ir; fx->prepare (sr, 512);
+            auto ref = createEffect (FxIrReverb); ref->resource = ir; ref->prepare (sr, 512);
+            Context ctx; ctx.sampleRate = sr; Rng rng (9); float v[kParamsPerSlot]; std::copy (open, open + kParamsPerSlot, v); double diff = 0; bool fin = true;
+            for (int b = 0; b < int (sr * 14 / 512); ++b)
+            {
+                v[0] = b < int (sr * 5 / 512) ? 10.0f : 100.0f;
+                float L[512], R[512], a[512], c[512]; for (int i = 0; i < 512; ++i) { L[i] = a[i] = rng.bi(); R[i] = c[i] = rng.bi(); }
+                fx->process (L, R, 512, v, ctx); ref->process (a, c, 512, open, ctx);
+                for (int i = 0; i < 512; ++i) { fin &= std::isfinite (L[i]); if (b > int (sr * 13 / 512)) diff = std::max (diff, (double) std::fabs (L[i] - a[i])); }
+            }
+            std::printf ("  ir reverb, Decay 10 %% and back: difference %.1e\n", diff);
+            check (fin && diff < 1.0e-5, "Decay at its lowest is safe");
+        }
+        for (double secs : { 17.0, 110.0 })
+        {
+            // CPU, and the most expensive single buffer
+            auto fx = createEffect (FxIrReverb); fx->resource = noiseIr (sr, int (sr * secs), secs * 0.8, true, 14); fx->prepare (sr, 128);
             float L[128], R[128]; Context ctx; ctx.sampleRate = sr; Rng rng (3); std::vector<double> ns;
-            for (int b = 0; b < int (sr * 4 / 128); ++b)
+            for (int b = 0; b < int (sr * (secs + 5.0) / 128); ++b)
             {
                 for (int i = 0; i < 128; ++i) { L[i] = rng.bi() * 0.2f; R[i] = rng.bi() * 0.2f; }
                 const auto t0 = std::chrono::high_resolution_clock::now();
                 fx->process (L, R, 128, open, ctx);
-                ns.push_back (std::chrono::duration<double, std::nano> (std::chrono::high_resolution_clock::now() - t0).count());
+                if (b > int (sr * secs / 128)) ns.push_back (std::chrono::duration<double, std::nano> (std::chrono::high_resolution_clock::now() - t0).count());
             }
             double sum = 0; for (double x : ns) sum += x;
             std::sort (ns.begin(), ns.end());
             const double room = 128 / sr * 1e9;
-            std::printf ("  ir reverb, 17 s IR: %.2f%% of one core, slowest 1%% of 128-sample buffers use %.1f%%\n", sum / double (ns.size()) / room * 100.0, ns[ns.size() * 99 / 100] / room * 100.0);
-            check (sum / double (ns.size()) / room < 0.25, "a 17 s IR is light on the CPU");
+            const auto r0 = std::chrono::high_resolution_clock::now(); fx->reset();
+            const double rs = std::chrono::duration<double, std::micro> (std::chrono::high_resolution_clock::now() - r0).count();
+            std::printf ("  ir reverb, %.0f s IR: %.2f%% of one core, slowest 1%% of 128-sample buffers use %.1f%%, reset %.0f us\n", secs, sum / double (ns.size()) / room * 100.0, ns[ns.size() * 99 / 100] / room * 100.0, rs);
+            check (sum / double (ns.size()) / room < 0.25, "a long IR is light on the CPU");
         }
         {
             // the Cab IR Loader is untouched: exact, and Length still ends at 1 s

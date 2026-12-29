@@ -391,7 +391,7 @@ voiced after classic cabinet styles, but they are not recordings of real cabinet
 
 **NAM Capture** plays `.nam` files: AI captures of real amps and pedals made by the Neural Amp Modeler community.
 **Cab IR Loader** plays `.wav` impulse responses: recordings of real speaker cabinets.
-**IR Reverb** plays long `.wav` impulse responses (up to 20 seconds): the reverb of real halls, chambers and caves.
+**IR Reverb** plays long `.wav` impulse responses (up to 2 minutes): the reverb of real halls, chambers and caves.
 
 **Where to get them free**
 * **TONE3000** (tone3000.com, formerly ToneHunt): the biggest free library, with hundreds of thousands of NAM captures and cab IRs.
@@ -519,7 +519,7 @@ expression pedal. Any other knob can be linked the same way, for example Freeze 
 | New in 2.4 | MIDI learn for footswitches and expression pedals in the standalone app and in Logic / MainStage (OmniChain MIDI) |
 | New in 2.9 | **Bass Preamp**, crossover split in parallel routing, bass cabinets in Amp + Cab, tuner and Guitar Synth down to low B |
 | New in 2.10 | **Tone Match** (match a song or any sound: 30-band EQ learned from a reference and your playing), **Mic & Room** (two draggable virtual mics and a room mic), DI recording and reamping in the app, **Smart Harmony** (in-key harmonies), **Capo / Whammy**, practice tools in the app (drum machine with time signatures, slow-down / key change with A-B loop), **Meters** (spectrum, LUFS / true peak, input guide, CPU per slot), any window shape, themes, **Stage view**, preset packs (.ocpack), foot controller layout, program change list with banks, MIDI clock |
-| New in 2.11 | **IR Reverb** (real spaces from impulse responses up to 20 s long, with Decay, Predelay, Low / High Cut and Width; zero latency) |
+| New in 2.11 | **IR Reverb** (real spaces from impulse responses up to 2 minutes long, with Decay, Predelay, Low / High Cut and Width; zero latency) |
 | Loaders | **NAM Capture** (Neural Amp Modeler `.nam`), **Cab IR Loader** (`.wav/.aif/.flac`, zero-latency partitioned convolution) |
 
 ### About "zero latency"

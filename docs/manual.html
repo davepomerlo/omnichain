@@ -216,14 +216,14 @@
   <h3>Cab IR Loader</h3>
   <p>Loads a cabinet impulse response (<code>.wav</code>). When you load a bass cabinet IR (its name or folder says <em>bass</em>, <em>8x10</em>, <em>1x15</em> and so on), <span class="ui">Low Cut</span> moves from 70 Hz down to 35 Hz so the low notes keep their weight; loading a guitar IR afterwards puts it back. To blend two microphones or cabinets, choose <span class="ui">Load &gt; Blend a second IR (B)</span>. The <span class="ui">A / B</span> knob blends them, and <span class="ui">Align B</span> lines up the second IR's timing and polarity with the first so they add up instead of cancelling.</p>
   <h3 id="ir-reverb">IR Reverb</h3>
-  <p>Plays the reverb of a real space from an impulse response up to <b>20 seconds</b> long: halls, chambers, caves, plates. It's under <span class="ui">Time &amp; Space</span>; click <span class="ui">Load</span> to pick a <code>.wav</code>, <code>.aif</code> or <code>.flac</code>. Drop an IR longer than 2 seconds on a slot and it becomes an IR Reverb by itself; shorter ones become a Cab IR Loader. A slot that already holds one of the two keeps it.</p>
+  <p>Plays the reverb of a real space from an impulse response up to <b>2 minutes</b> long: halls, chambers, caves, plates. It's under <span class="ui">Time &amp; Space</span>; click <span class="ui">Load</span> to pick a <code>.wav</code>, <code>.aif</code> or <code>.flac</code>. Drop an IR longer than 2 seconds on a slot and it becomes an IR Reverb by itself; shorter ones become a Cab IR Loader. A slot that already holds one of the two keeps it.</p>
   <dl>
     <dt>Decay</dt><dd>100% is the space as recorded. Lower settings make the tail die away sooner; 50% halves its reverb time.</dd>
     <dt>Predelay</dt><dd>A gap before the reverb, up to 200 ms, which keeps your picking clear.</dd>
     <dt>Low Cut / High Cut</dt><dd>Trim boom and hiss from the reverb only.</dd>
     <dt>Width</dt><dd>0% is mono, 100% as recorded, 150% extra wide. Mono IRs stay mono.</dd>
   </dl>
-  <p>The Cab IR Loader is for cabinets and plays at most the first second of a file. Long IRs use more CPU: a 17-second one took about 7% of one core in our tests.</p>
+  <p>The Cab IR Loader is for cabinets and plays at most the first second of a file. Long IRs use a little more CPU (a 110-second one took about 5% of one core in our tests) and memory: roughly 2 MB for each second at 48 kHz.</p>
   <h3>Mic &amp; Room</h3>
   <p>Virtual microphones in front of the cabinet. Put it after a Cab IR Loader, a NAM full-rig capture or Amp + Cab. The card shows the speaker from the side: <b>drag a mic up or down</b> to move it from the centre of the speaker (the brightest spot) to the edge of the cone (darker and warmer), and <b>left or right</b> to move it from 1 cm to 30 cm away. Close up adds bass (the proximity effect); further away the sound thins out a little and picks up a bounce off the floor. Double-click a mic to put it back.</p>
   <dl>

@@ -1,23 +1,25 @@
-// IR Reverb (v2.11): convolution with long impulse responses (halls, chambers, caves; up to 20 s), still zero latency.
+// IR Reverb (v2.11): convolution with long impulse responses (halls, chambers, caves; up to 2 minutes), zero latency.
 // Kept apart from the Cab IR Loader on purpose: cabinets keep their own convolver, limits and level.
 //
 //   taps 0..127        run directly
 //   taps 128..8191     128-sample partitions, as in the Cab IR Loader
-//   taps 8192..        4096-sample partitions. A block's result is needed one whole block (4096 samples) after its
-//                      input is complete, so the work is spread evenly over that time instead of landing in one buffer.
+//   taps 8192..        4096-sample partitions, and from tap 131072 on 65536-sample ones. A block's result is needed one
+//                      whole block after its input is complete, so the work is cut into equal slices over that time
+//                      instead of landing in one buffer.
 //
 // Decay shortens the reverb without touching the IR: h(m) becomes h(m) * e^(-a m). As e^(-a m) = e^(-a n) * e^(a (n - m)),
 // that equals growing the input inside each block, shrinking the output the same way and scaling each partition once.
 #include "Effects.h"
 #include "Convolver.h"
+#include <limits>
 
 namespace oc
 {
 namespace
 {
-constexpr int kSmall = 128, kBig = 4096, kTicks = kBig / kSmall;
+constexpr int kSmall = 128, kBig = 4096, kHuge = 65536;
 
-// One size of partitions: a stretch of the IR, the spectra of the last inputs, and the running sum.
+// 128-sample partitions, worked out at once: a stretch of the IR, the spectra of the last inputs, and the running sum.
 struct Partitions
 {
     int B = 0, K = 0, P = 0, first = 0, fdl = 0;      // first = the tap this stretch starts at
@@ -109,6 +111,209 @@ private:
     }
 };
 
+// Large partitions, worked out in slices. The block being filled, the two before it (one job's input) and two result
+// buffers rotate, so nothing is copied; reset() only marks things as empty (clearing 100 MB would be heard as a dropout).
+class SlicedPartitions
+{
+public:
+    void setup (int block, int firstTap, int lastTap, const float* hL, const float* hR)
+    {
+        B = block; N = 2 * B; K = B + 1; first = firstTap;
+        P = std::max (0, (lastTap - firstTap + B - 1) / B);
+        for (auto& v : H) v.assign ((size_t) P * (size_t) K, 0.0f);
+        for (auto& v : X) v.assign ((size_t) P * (size_t) K, 0.0f);
+        reset();
+        if (P == 0) return;
+        for (auto& v : acc) v.assign ((size_t) K, 0.0f);
+        for (auto& b : in) for (auto& v : b) v.assign ((size_t) B, 0.0f);
+        for (auto& b : out) for (auto& v : b) v.assign ((size_t) B, 0.0f);
+        re.assign ((size_t) N, 0.0f); im.assign ((size_t) N, 0.0f);
+        fft.init (N);
+        rev.resize ((size_t) N);
+        int bits = 0; while ((1 << bits) < N) ++bits;
+        for (int i = 0; i < N; ++i) { int r = 0; for (int b = 0; b < bits; ++b) if (i & (1 << b)) r |= 1 << (bits - 1 - b); rev[(size_t) i] = r; }
+        tw[0].resize ((size_t) N); tw[1].resize ((size_t) N);            // one run of twiddles per stage, so they are read in order
+        for (int half = 1; half < N; half <<= 1)
+            for (int j = 0; j < half; ++j) { const double a = -3.14159265358979323846 * j / half; tw[0][(size_t) (half + j)] = (float) std::cos (a); tw[1][(size_t) (half + j)] = (float) std::sin (a); }
+        for (int p = 0; p < P; ++p)
+        {
+            for (int i = 0; i < N; ++i)
+            {
+                const int tap = firstTap + p * B + i;
+                const bool ok = i < B && tap < lastTap;
+                re[(size_t) i] = ok ? hL[tap] : 0.0f; im[(size_t) i] = ok ? hR[tap] : 0.0f;
+            }
+            fft.run (re.data(), im.data(), false);
+            split (H, p, 0, K);
+        }
+    }
+    void reset() { pos = 0; w = 0; play = 0; fdl = 0; filled = 0; phase = Idle; playing = resultReady = hadBlock = false; }
+    bool used() const { return P > 0; }
+
+    void write (int c, const float* x, int n) { std::copy (x, x + n, in[w][c].data() + pos); }
+    void addTo (int c, float* y, int n) const { if (playing) { const float* o = out[play][c].data() + pos; for (int i = 0; i < n; ++i) y[i] += o[i]; } }
+    void advance (int n, float a)
+    {
+        pos += n;
+        if (pos % kSmall != 0) return;
+        if (pos < B) { work (share); return; }
+        work (std::numeric_limits<double>::max());                       // the last slice, whatever is left
+        playing = resultReady; if (playing) play ^= 1;
+        begin (a);
+    }
+
+private:
+    enum Phase { Idle, Window, Shuffle, Butterflies, Split, Multiply, Join, ShuffleBack, ButterfliesBack, Scale };
+    static constexpr double cost[] = { 0, 1.0, 2.0, 2.0, 1.5, 1.2, 1.5, 2.0, 2.0, 1.0 };   // rough time per item
+
+    void begin (float a)
+    {
+        cur = w; w = (w + 1) % 3; pos = 0;
+        // past this damping no partition of this size is heard; the limit keeps the growing window within float range
+        jobA = std::min (a, 8.0f / float (B));
+        parts = a * float (first) > 16.0f ? 0 : a <= 0.0f ? P : std::min (P, (int) ((16.0f / a - float (first)) / float (B)) + 1);
+        fdl = fdl + 1 == P ? 0 : fdl + 1;
+        filled = std::min (P, filled + 1);
+        parts = std::min (parts, filled);
+        resultReady = false; jobHasPrev = hadBlock; hadBlock = true;
+        phase = Window; at = 0;
+        double total = 0;
+        for (int p = Window; p <= Scale; ++p) total += cost[p] * items (p);
+        share = total / (B / kSmall) * 1.02;
+    }
+    double items (int p) const
+    {
+        switch (p)
+        {
+            case Window: case Shuffle: return N;
+            case Butterflies: return double (N / 2) * stages();
+            case Split: return K;
+            case Multiply: return double (parts) * K * 2.0;
+            case ShuffleBack: return parts > 0 ? N : 0;
+            case ButterfliesBack: return parts > 0 ? double (N / 2) * stages() : 0;
+            case Join: return parts > 0 ? K : 0;
+            case Scale: return parts > 0 ? B : 0;
+            default: return 0;
+        }
+    }
+    int stages() const { int s = 0; while ((1 << s) < N) ++s; return s; }
+
+    void work (double budget)
+    {
+        while (phase != Idle && budget > 0)
+        {
+            const double all = items (phase);
+            const int64_t end = (int64_t) std::min (all, double (at) + std::ceil (budget / cost[phase]));
+            const int64_t done = end - at;
+            if (done > 0) run (at, end);
+            budget -= double (done) * cost[phase]; at = end;
+            if (double (at) >= all)
+            {
+                at = 0;
+                if (phase == Scale) { resultReady = parts > 0; phase = Idle; }
+                else phase = (Phase) (phase + 1);
+            }
+        }
+    }
+    void run (int64_t from, int64_t to)
+    {
+        switch (phase)
+        {
+            case Window:
+            {
+                const float step = std::exp (jobA); float g = std::exp (jobA * float (from - B));
+                const auto& prev = in[(cur + 2) % 3]; const auto& now = in[cur];
+                for (int64_t i = from; i < to; ++i)
+                {
+                    const size_t k = (size_t) i;
+                    if (i < B) { re[k] = jobHasPrev ? prev[0][k] * g : 0.0f; im[k] = jobHasPrev ? prev[1][k] * g : 0.0f; }
+                    else { re[k] = now[0][k - (size_t) B] * g; im[k] = now[1][k - (size_t) B] * g; }
+                    g *= step;
+                }
+                break;
+            }
+            case Shuffle: case ShuffleBack:
+                for (int64_t i = from; i < to; ++i) { const int r = rev[(size_t) i]; if (r > i) { std::swap (re[(size_t) i], re[(size_t) r]); std::swap (im[(size_t) i], im[(size_t) r]); } }
+                break;
+            case Butterflies:     butterflies (from, to, 1.0f); break;
+            case ButterfliesBack: butterflies (from, to, -1.0f); break;
+            case Split:           split (X, fdl, (int) from, (int) to); break;
+            case Multiply:
+                while (from < to)
+                {
+                    const int row = (int) (from / K), k0 = (int) (from % K), k1 = (int) std::min<int64_t> (K, k0 + (to - from));
+                    multiply (row / 2, (row & 1) * 2, k0, k1);
+                    from += k1 - k0;
+                }
+                break;
+            case Join:
+                for (int64_t i = from; i < to; ++i)
+                {
+                    const size_t k = (size_t) i;
+                    re[k] = acc[0][k] - acc[3][k]; im[k] = acc[1][k] + acc[2][k];
+                    if (i > 0 && i < B) { re[(size_t) N - k] = acc[0][k] + acc[3][k]; im[(size_t) N - k] = acc[2][k] - acc[1][k]; }
+                }
+                break;
+            case Scale:
+            {
+                const float step = std::exp (-jobA); float g = std::exp (-jobA * float (from)) / float (N);
+                auto& o = out[play ^ 1];
+                for (int64_t i = from; i < to; ++i) { o[0][(size_t) i] = re[(size_t) (B + i)] * g; o[1][(size_t) i] = im[(size_t) (B + i)] * g; g *= step; }
+                break;
+            }
+            default: break;
+        }
+    }
+    void butterflies (int64_t from, int64_t to, float sgn)
+    {
+        while (from < to)
+        {
+            const int stage = (int) (from / (N / 2)), half = 1 << stage; const int64_t b = from % (N / 2);
+            const int j0 = (int) (b % half), count = (int) std::min<int64_t> (half - j0, to - from);
+            const size_t i0 = (size_t) (b / half) * (size_t) (2 * half) + (size_t) j0;
+            float* ar = &re[i0]; float* ai = &im[i0]; float* br = ar + half; float* bi = ai + half;
+            const float* wr = &tw[0][(size_t) (half + j0)]; const float* wi = &tw[1][(size_t) (half + j0)];
+            for (int j = 0; j < count; ++j)
+            {
+                const float s = sgn * wi[j], vr = br[j] * wr[j] - bi[j] * s, vi = br[j] * s + bi[j] * wr[j];
+                br[j] = ar[j] - vr; bi[j] = ai[j] - vi; ar[j] += vr; ai[j] += vi;
+            }
+            from += count;
+        }
+    }
+    void split (std::vector<float>* dst, int slot, int from, int to)
+    {
+        const size_t o = (size_t) slot * (size_t) K;
+        for (int k = from; k < to; ++k)
+        {
+            const size_t a = (size_t) k, m = (size_t) ((N - k) & (N - 1));
+            dst[0][o + a] = 0.5f * (re[a] + re[m]); dst[1][o + a] = 0.5f * (im[a] - im[m]);
+            dst[2][o + a] = 0.5f * (im[a] + im[m]); dst[3][o + a] = -0.5f * (re[a] - re[m]);
+        }
+    }
+    void multiply (int p, int c, int from, int to)
+    {
+        int xi = fdl - p; if (xi < 0) xi += P;
+        const float g = std::exp (-jobA * float (first + p * B)), keep = p == 0 ? 0.0f : 1.0f;     // the first one starts the sum
+        const float* xr = &X[c][(size_t) xi * (size_t) K]; const float* xim = &X[c + 1][(size_t) xi * (size_t) K];
+        const float* hr = &H[c][(size_t) p * (size_t) K];  const float* him = &H[c + 1][(size_t) p * (size_t) K];
+        float* ar = acc[c].data(); float* ai = acc[c + 1].data();
+        for (int k = from; k < to; ++k)
+        {
+            ar[k] = keep * ar[k] + g * (xr[k] * hr[k] - xim[k] * him[k]);
+            ai[k] = keep * ai[k] + g * (xr[k] * him[k] + xim[k] * hr[k]);
+        }
+    }
+
+    int B = 0, N = 0, K = 0, P = 0, first = 0;
+    Fft fft;                                                             // only while loading
+    std::vector<int> rev;
+    std::vector<float> tw[2], H[4], X[4], acc[4], re, im, in[3][2], out[2][2];
+    int pos = 0, w = 0, cur = 0, play = 0, fdl = 0, filled = 0, parts = 0;
+    Phase phase = Idle; int64_t at = 0; double share = 0; float jobA = 0.0f;
+    bool playing = false, resultReady = false, hadBlock = false, jobHasPrev = false;
+};
+
 class LongConvolver
 {
 public:
@@ -118,20 +323,19 @@ public:
         {
             const float* h = c ? hR : hL;
             for (int i = 0; i < kSmall; ++i) head[c][i] = i < len ? h[i] : 0.0f;
-            in[c].assign ((size_t) (2 * kBig), 0.0f); job[c].assign ((size_t) (2 * kBig), 0.0f);
-            smallOut[c].assign ((size_t) kSmall, 0.0f); bigOut[c].assign ((size_t) kBig, 0.0f); bigNext[c].assign ((size_t) kBig, 0.0f);
+            in[c].assign ((size_t) (2 * kSmall), 0.0f); smallOut[c].assign ((size_t) kSmall, 0.0f);
         }
         small.setup (kSmall, kSmall, std::min (len, 2 * kBig), hL, hR);
-        big.setup (kBig, 2 * kBig, len, hL, hR);
+        big[0].setup (kBig, 2 * kBig, std::min (len, 2 * kHuge), hL, hR);
+        big[1].setup (kHuge, 2 * kHuge, len, hL, hR);
         dampHead (0.0f);
         reset();
     }
     void reset()
     {
-        small.reset(); big.reset();
-        for (int c = 0; c < 2; ++c)
-            for (auto* v : { &in[c], &smallOut[c], &bigOut[c], &bigNext[c] }) std::fill (v->begin(), v->end(), 0.0f);
-        pos = 0; bigParts = 0; bigA = 0.0f; jobLive = false;
+        small.reset(); for (auto& b : big) b.reset();
+        for (int c = 0; c < 2; ++c) for (auto* v : { &in[c], &smallOut[c] }) std::fill (v->begin(), v->end(), 0.0f);
+        pos = 0;
     }
 
     // a: extra damping in nepers per sample (0 = the IR as recorded)
@@ -139,24 +343,33 @@ public:
     {
         if (a != headA) dampHead (a);
         float* io[2] = { L, R };
-        int done = 0;
-        while (done < n)
+        for (int done = 0; done < n;)
         {
-            const int m = std::min (n - done, kSmall - pos % kSmall), sp = pos % kSmall;
+            const int m = std::min (n - done, kSmall - pos);
             for (int c = 0; c < 2; ++c)
             {
-                float* x = io[c] + done; float* now = in[c].data() + kBig + pos;
+                float* x = io[c] + done; float* now = in[c].data() + kSmall + pos;
                 std::copy (x, x + m, now);
+                for (auto& b : big) if (b.used()) b.write (c, x, m);
                 for (int i = 0; i < m; ++i)
                 {
                     const float* newest = now + i - (kSmall - 1);
                     float y = 0.0f;
                     for (int j = 0; j < kSmall; ++j) y += damped[c][j] * newest[j];
-                    x[i] = y + smallOut[c][(size_t) (sp + i)] + bigOut[c][(size_t) (pos + i)];
+                    x[i] = y + smallOut[c][(size_t) (pos + i)];
                 }
+                for (auto& b : big) if (b.used()) b.addTo (c, x, m);
             }
+            for (auto& b : big) if (b.used()) b.advance (m, a);
             pos += m; done += m;
-            if (pos % kSmall == 0) tick (a);
+            if (pos == kSmall)
+            {
+                small.push (in[0].data(), in[1].data(), a);
+                small.multiply (0, small.active (a), a);
+                small.finish (smallOut[0].data(), smallOut[1].data(), a);
+                for (auto& v : in) std::copy (v.begin() + kSmall, v.end(), v.begin());
+                pos = 0;
+            }
         }
     }
 
@@ -166,38 +379,11 @@ private:
         headA = a;
         for (int c = 0; c < 2; ++c) for (int m = 0; m < kSmall; ++m) damped[c][kSmall - 1 - m] = head[c][m] * std::exp (-a * float (m));
     }
-    // every 128 samples: the small partitions, and one share of the big ones
-    void tick (float a)
-    {
-        const int from = kBig + pos - 2 * kSmall;
-        small.push (in[0].data() + from, in[1].data() + from, a);
-        small.multiply (0, small.active (a), a);
-        small.finish (smallOut[0].data(), smallOut[1].data(), a);
-
-        const int t = pos / kSmall;                              // 1..kTicks
-        if (big.P > 0 && jobLive && t < kTicks)
-        {
-            // tick 1: transform the input; then the partitions in equal shares; last: transform back
-            if (t == 1) { bigA = a; bigParts = big.active (a); big.push (job[0].data(), job[1].data(), bigA); }
-            else if (t < kTicks - 1) big.multiply (bigParts * (t - 2) / (kTicks - 3), bigParts * (t - 1) / (kTicks - 3), bigA);
-            else big.finish (bigNext[0].data(), bigNext[1].data(), bigA);
-        }
-        if (t == kTicks)
-        {
-            for (int c = 0; c < 2; ++c)
-            {
-                if (big.P > 0) { std::swap (bigOut[c], bigNext[c]); std::copy (in[c].begin(), in[c].end(), job[c].begin()); }
-                std::copy (in[c].begin() + kBig, in[c].end(), in[c].begin());
-            }
-            jobLive = true; pos = 0;
-        }
-    }
-
-    float head[2][kSmall] = {}, damped[2][kSmall] = {}, headA = 0.0f, bigA = 0.0f;
-    std::vector<float> in[2], job[2], smallOut[2], bigOut[2], bigNext[2];   // in: the previous and the current 4096 samples
-    Partitions small, big;
-    int pos = 0, bigParts = 0;
-    bool jobLive = false;
+    float head[2][kSmall] = {}, damped[2][kSmall] = {}, headA = 0.0f;
+    std::vector<float> in[2], smallOut[2];                               // in: the previous and the current 128 samples
+    Partitions small;
+    SlicedPartitions big[2];
+    int pos = 0;
 };
 
 // Windowed-sinc resampling: a reverb tail is all high-frequency detail, which straight lines between samples would dull.

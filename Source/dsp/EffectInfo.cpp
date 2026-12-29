@@ -333,7 +333,7 @@ static const EffectInfo kInfos[NumEffectTypes] =
     { FxCapo, "Capo / Whammy", "CAPO", CatPitch, 1.0f, "Shifts everything you play, chords too: a virtual capo or down-tuning, a whammy pedal (map Pedal to an expression pedal), or a harmony.",
       { P ("Shift", -24, 24, -1, Int, "st"), P ("Fine", -50, 50, 0, Lin, "ct"), C ("Mode", kCapoModes, 0), P ("Pedal", 0, 100, 0, Lin, "%"),
         P ("Dry", 0, 100, 50, Lin, "%"), P ("Tracking", 0, 100, 50, Lin, "%"), P ("Tone", 500, 20000, 20000, Log, "Hz") } },
-    { FxIrReverb, "IR Reverb", "IR VERB", CatTime, 0.3f, "Real spaces from impulse responses (.wav) up to 20 seconds long: halls, chambers, caves, plates.",
+    { FxIrReverb, "IR Reverb", "IR VERB", CatTime, 0.3f, "Real spaces from impulse responses (.wav) up to 2 minutes long: halls, chambers, caves, plates.",
       { P ("Decay", 10, 100, 100, Lin, "%"), P ("Predelay", 0, 200, 0, Sq, "ms"), P ("Low Cut", 20, 600, 60, Log, "Hz<"),
         P ("High Cut", 1000, 20000, 20000, Log, "Hz>"), P ("Width", 0, 150, 100, Lin, "%"), P ("Output", -24, 24, 0, Lin, "dB") } },
 };
