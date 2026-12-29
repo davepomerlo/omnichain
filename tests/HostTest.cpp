@@ -2258,6 +2258,56 @@ int main (int argc, char** argv)
         CHECK (oc_audio::describeDevice (dm).contains ("Fake | 48000 Hz, 128 samples"), "the log line names the device and its settings");
         dm.removeAudioCallback (&player); player.setProcessor (nullptr); dm.closeAudioDevice();
         std::printf ("watchdog: %s\n", oc_audio::describeDevice (dm).toRawUTF8());
+
+    // 36. v2.11: IR Reverb (long IRs whole, cab IRs as before, kept in projects, undo and slot patches)
+    {
+        auto writeIr = [&] (const char* name, double seconds)
+        {
+            const File f (File (outDir).getChildFile (name)); f.deleteFile();
+            AudioBuffer<float> b (2, (int) (48000.0 * seconds)); Random r (5);
+            for (int c = 0; c < 2; ++c) for (int i = 0; i < b.getNumSamples(); ++i) b.setSample (c, i, (r.nextFloat() - 0.5f) * (float) std::exp (-6.9 * i / (b.getNumSamples() * 0.9)));
+            WavAudioFormat wav; std::unique_ptr<AudioFormatWriter> w (wav.createWriterFor (new FileOutputStream (f), 48000.0, 2, 24, {}, 0));
+            w->writeFromAudioSampleBuffer (b, 0, b.getNumSamples());
+            return f;
+        };
+        const auto hall = writeIr ("Test Hall.wav", 6.0), cab = writeIr ("Test Cab.wav", 0.2);
+        auto seconds = [] (OmniChainProcessor& q, int s)
+        {
+            auto ir = std::dynamic_pointer_cast<const oc::IrResource> (q.engine.getSlotResource (s));
+            return ir == nullptr ? 0.0 : (double) ir->ch[0].size() / ir->sampleRate;
+        };
+        OmniChainProcessor q; q.setPlayConfigDetails (2, 2, sr, bs); q.prepareToPlay (sr, bs);
+        for (int sl = 0; sl < 8; ++sl) q.setSlotType (sl, oc::FxNone, true);
+        CHECK (q.loadSlotFile (0, cab) && q.getSlotType (0) == oc::FxCabIR, "a short IR still opens the Cab IR Loader");
+        CHECK (q.loadSlotFile (1, hall) && q.getSlotType (1) == oc::FxIrReverb && std::abs (seconds (q, 1) - 6.0) < 0.01, "a long IR opens IR Reverb, whole");
+        CHECK (q.loadSlotFile (2, cab) && q.loadSlotFile (2, hall) && q.getSlotType (2) == oc::FxCabIR && std::abs (seconds (q, 2) - 2.0) < 0.01, "a Cab IR Loader stays one, with its own limit");
+        int sev = 0; CHECK (q.getSlotFileText (2, sev).contains ("IR Reverb") && sev == 1, "the Cab IR Loader points to IR Reverb for long files");
+        CHECK (q.getSlotFileText (1, sev).contains ("6.0 s") && sev == 0, "IR Reverb shows the IR's length");
+        CHECK (q.loadSlotFile (1, cab) && q.getSlotType (1) == oc::FxIrReverb && q.loadSlotFile (1, hall), "IR Reverb takes short IRs too");
+        q.setSlotType (0, oc::FxNone, true); q.setSlotType (2, oc::FxNone, true);
+        // the tail is still there 3 s after the playing stops
+        q.param (1, "mix")->setValueNotifyingHost (1.0f);
+        bool fin = true; q.engine.service(); runAudio (q, 8, bs, 2, sr, fin); q.engine.service(); runAudio (q, 40, bs, 2, sr, fin);
+        AudioBuffer<float> quiet (2, bs); MidiBuffer mb; float tail = 0;
+        for (int b = 0; b < (int) (3.2 * sr / bs); ++b) { quiet.clear(); q.processBlock (quiet, mb); if (b > (int) (3.0 * sr / bs)) tail = std::max (tail, quiet.getMagnitude (0, bs)); }
+        std::printf ("ir reverb: peak %.5f, 3 s after the last note\n", tail);
+        CHECK (fin && tail > 1.0e-5f && tail < 1.0f, "a long IR rings on");
+        // project, slot patch, undo
+        MemoryBlock st; q.getStateInformation (st);
+        OmniChainProcessor r; r.setPlayConfigDetails (2, 2, sr, bs); r.prepareToPlay (sr, bs); r.setStateInformation (st.getData(), (int) st.getSize());
+        CHECK (r.getSlotType (1) == oc::FxIrReverb && std::abs (seconds (r, 1) - 6.0) < 0.01, "the project brings back the effect and the whole IR");
+        const File patch (File (outDir).getChildFile ("hall.ocslot"));
+        CHECK (q.saveSlotPatch (1, patch) && r.loadSlotPatch (4, patch) && r.getSlotType (4) == oc::FxIrReverb && std::abs (seconds (r, 4) - 6.0) < 0.01, "a slot patch too");
+        q.historyTick (false); q.setSlotType (1, oc::FxDelay, true); q.historyTick (true); q.undo();
+        CHECK (q.getSlotType (1) == oc::FxIrReverb && std::abs (seconds (q, 1) - 6.0) < 0.01, "undo too");
+        q.currentPresetName = "IR Reverb"; q.markClean();
+        for (int lang = 0; lang < 2; ++lang)
+        {
+            if (lang == 1) oc_i18n::set (oc_i18n::Japanese);
+            snapshot (q, outDir + (lang ? "/omnichain_v211_irverb_ja.png" : "/omnichain_v211_irverb.png"));
+            if (lang == 1) oc_i18n::set (oc_i18n::English);
+        }
+        for (auto f : { hall, cab, patch }) f.deleteFile();
     }
 
     std::printf ("\n%s (%d failures)\n", failures ? "FAILED" : "ALL HOST TESTS OK", failures);

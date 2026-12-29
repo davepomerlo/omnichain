@@ -333,7 +333,7 @@ private:
     void migrateSlot (int slot, int fromVersion);
     void clearSlotResource (int slot);
     void reloadResourcesFromState();
-    std::shared_ptr<const oc::Resource> loadIr (const juce::File& f, juce::String& error);
+    std::shared_ptr<const oc::Resource> loadIr (const juce::File& f, juce::String& error, double maxSeconds = oc::kMaxCabIrSeconds);
     juce::String slotError[oc::kNumSlots];
     bool autoBassLowCut[oc::kNumSlots] = {};   // Low Cut was lowered for a bass IR by loadSlotFileFromUser
     juce::Array<double> tapTimes[oc::kNumSlots], tempoTaps;
