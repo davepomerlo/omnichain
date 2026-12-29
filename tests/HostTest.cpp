@@ -2171,6 +2171,95 @@ int main (int argc, char** argv)
         CHECK (fin, "audio stays finite");
     }
 
+    // ---------- the app's audio watchdog: a device that stops asking for sound is noticed and reopened ----------
+    {
+        using A = AudioWatchdog::Action;
+        AudioWatchdog w; double t = 1000.0; uint32 st = 0, fi = 0;
+        auto run = [&] (int ticks, bool alive, bool watch = true) { A last = A::none; for (int i = 0; i < ticks; ++i) { t += 100.0; if (alive) { ++st; ++fi; } const auto a = w.tick (t, st, fi, watch); if (a != A::none) last = a; } return last; };
+        CHECK (run (100, true) == A::none, "watchdog: quiet while audio runs");
+        CHECK (run (100, false, false) == A::none, "watchdog: leaves the device alone while a dialog is open");
+        CHECK (run (11, false) == A::none && run (3, false) == A::restart, "watchdog: restarts after about 1.2 s without audio");
+        CHECK (run (5, true) == A::recovered, "watchdog: notices the sound is back");
+        CHECK (run (700, true) == A::none && w.restarts == 0, "watchdog: a minute of audio clears the count");
+        t += 30000.0; CHECK (run (5, false) == A::none, "watchdog: a held-up window (or a sleeping computer) is not a stop");
+        run (5, true);
+        int restarts = 0, gaveUp = 0; for (int i = 0; i < 600; ++i) { const auto a = run (1, false); restarts += a == A::restart; gaveUp += a == A::gaveUp; }
+        CHECK (restarts == AudioWatchdog::kMaxRestarts && gaveUp == 1, "watchdog: gives up once, after 3 tries");
+        w.rearm(); run (5, true); ++st;
+        CHECK (run (20, false) == A::stuckInside && run (100, false) == A::none, "watchdog: a hang in our own processing is told apart and never closes the device");
+
+        // the real restart, on a device whose driver stops calling (as the reported static) after 30 blocks
+        struct FakeDevice : AudioIODevice, Thread
+        {
+            FakeDevice (int& o) : AudioIODevice ("Fake", "Fake"), Thread ("fake audio"), opens (o) {}
+            ~FakeDevice() override { close(); }
+            StringArray getOutputChannelNames() override { return { "1", "2" }; }
+            StringArray getInputChannelNames() override { return { "1", "2" }; }
+            Array<double> getAvailableSampleRates() override { return { 48000.0 }; }
+            Array<int> getAvailableBufferSizes() override { return { 128, 256 }; }
+            int getDefaultBufferSize() override { return 256; }
+            String open (const BigInteger& i, const BigInteger& o, double, int b) override { ins = i; outs = o; size = b > 0 ? b : 256; opened = true; ++opens; startThread(); return {}; }
+            void close() override { stop(); stopThread (2000); opened = false; }
+            bool isOpen() override { return opened; }
+            void start (AudioIODeviceCallback* c) override { if (c != nullptr) c->audioDeviceAboutToStart (this); const ScopedLock sl (lock); cb = c; }
+            void stop() override { AudioIODeviceCallback* c; { const ScopedLock sl (lock); c = cb; cb = nullptr; } if (c != nullptr) c->audioDeviceStopped(); }
+            bool isPlaying() override { return cb != nullptr; }
+            String getLastError() override { return {}; }
+            int getCurrentBufferSizeSamples() override { return size; }
+            double getCurrentSampleRate() override { return 48000.0; }
+            int getCurrentBitDepth() override { return 24; }
+            BigInteger getActiveOutputChannels() const override { return outs; }
+            BigInteger getActiveInputChannels() const override { return ins; }
+            int getOutputLatencyInSamples() override { return 0; }
+            int getInputLatencyInSamples() override { return 0; }
+            void run() override
+            {
+                AudioBuffer<float> in (2, size), out (2, size); in.clear();
+                for (int n = 0; ! threadShouldExit(); wait (5))
+                {
+                    const ScopedLock sl (lock);
+                    if (cb == nullptr || (opens == 1 && n >= 30)) continue;     // the first one dies after 30 blocks
+                    cb->audioDeviceIOCallbackWithContext (in.getArrayOfReadPointers(), ins.countNumberOfSetBits(), out.getArrayOfWritePointers(), outs.countNumberOfSetBits(), size, {});
+                    ++n;
+                }
+            }
+            int& opens; BigInteger ins, outs; int size = 256; bool opened = false; AudioIODeviceCallback* cb = nullptr; CriticalSection lock;
+        };
+        struct FakeType : AudioIODeviceType
+        {
+            FakeType (int& o) : AudioIODeviceType ("Fake"), opens (o) {}
+            void scanForDevices() override {}
+            StringArray getDeviceNames (bool) const override { return { "Fake" }; }
+            int getDefaultDeviceIndex (bool) const override { return 0; }
+            int getIndexOfDevice (AudioIODevice* d, bool) const override { return d != nullptr ? 0 : -1; }
+            bool hasSeparateInputsAndOutputs() const override { return false; }
+            AudioIODevice* createDevice (const String&, const String&) override { return new FakeDevice (opens); }
+            int& opens;
+        };
+        int opens = 0;
+        OmniChainProcessor q; AudioProcessorPlayer player; AudioDeviceManager dm;
+        dm.addAudioDeviceType (std::make_unique<FakeType> (opens));
+        dm.initialise (2, 2, nullptr, true);
+        auto setup = dm.getAudioDeviceSetup(); setup.bufferSize = 128; setup.useDefaultInputChannels = false; setup.inputChannels = 1;   // like "In 1"
+        opens = 0; dm.closeAudioDevice(); dm.setAudioDeviceSetup (setup, true);
+        player.setProcessor (&q); dm.addAudioCallback (&player);
+        AudioWatchdog wd; int restarted = 0, recovered = 0;
+        const double t0 = Time::getMillisecondCounterHiRes();
+        while (Time::getMillisecondCounterHiRes() - t0 < 6000.0 && recovered == 0)
+        {
+            MessageManager::getInstance()->runDispatchLoopUntil (100);
+            const auto a = wd.tick (Time::getMillisecondCounterHiRes(), q.blocksStarted.load(), q.blocksFinished.load(), true);
+            if (a == A::restart) { ++restarted; CHECK (oc_audio::restartAudio (dm), "the device opens again"); }
+            recovered += a == A::recovered;
+        }
+        const auto s2 = dm.getAudioDeviceSetup();
+        CHECK (restarted == 1 && recovered == 1 && opens == 2, "a stopped device is restarted once and plays again");
+        CHECK (s2.bufferSize == 128 && s2.inputChannels == setup.inputChannels && s2.sampleRate == 48000.0, "with the same input, buffer size and rate");
+        CHECK (oc_audio::describeDevice (dm).contains ("Fake | 48000 Hz, 128 samples"), "the log line names the device and its settings");
+        dm.removeAudioCallback (&player); player.setProcessor (nullptr); dm.closeAudioDevice();
+        std::printf ("watchdog: %s\n", oc_audio::describeDevice (dm).toRawUTF8());
+    }
+
     std::printf ("\n%s (%d failures)\n", failures ? "FAILED" : "ALL HOST TESTS OK", failures);
     return failures ? 1 : 0;
 }

@@ -160,6 +160,12 @@ bool OmniChainProcessor::isBusesLayoutSupported (const BusesLayout& layouts) con
 
 void OmniChainProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi)
 {
+    struct Heartbeat
+    {
+        OmniChainProcessor& p;
+        explicit Heartbeat (OmniChainProcessor& pr) : p (pr) { p.blocksStarted.fetch_add (1, std::memory_order_relaxed); }
+        ~Heartbeat() { p.blocksFinished.fetch_add (1, std::memory_order_release); }
+    } heartbeat { *this };
     if (usesMidi() && ! midi.isEmpty())
     {
         const double now = Time::getMillisecondCounterHiRes();

@@ -131,6 +131,7 @@ public:
     // Stereo input with sound on one side only for a few seconds (a guitar in input 1, nothing in input 2): 1 = only
     // input 1 / left, 2 = only input 2 / right. The editor offers to switch to that input in both ears.
     std::atomic<int> oneSidedInput { 0 };
+    std::atomic<juce::uint32> blocksStarted { 0 }, blocksFinished { 0 };   // heartbeat for the app's AudioWatchdog
     std::atomic<int> badOutputBlocks { 0 };       // blocks where NaN / runaway audio was removed at the output (tests, diagnosis)
     void finalSafety (juce::AudioBuffer<float>& buffer, int n, int numOut);
     std::atomic<bool> oneSidedDismissed { false };

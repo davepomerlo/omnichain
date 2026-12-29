@@ -459,6 +459,7 @@ void Engine::processChunk (float* L, float* R, int n, const Context& ctx)
     const bool par = sp >= 0 && mg > sp && mg <= kNumSlots;
     for (int si = 0; si < kNumSlots; ++si)
     {
+        runningSlot.store (si, std::memory_order_relaxed);
         const auto t0 = std::chrono::steady_clock::now();
         struct CpuTimer { double& acc; std::chrono::steady_clock::time_point t; ~CpuTimer() { acc += (double) std::chrono::duration_cast<std::chrono::nanoseconds> (std::chrono::steady_clock::now() - t).count(); } }
             cpuTimer { cpuNs[si], t0 };
@@ -509,6 +510,8 @@ void Engine::processChunk (float* L, float* R, int n, const Context& ctx)
             }
         }
     }
+
+    runningSlot.store (-1, std::memory_order_relaxed);
 
     // global mix + output gain
     gMixS.tgt = gMix ? clampf (gMix->load (std::memory_order_relaxed) * 0.01f, 0.0f, 1.0f) : 1.0f;

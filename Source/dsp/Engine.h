@@ -84,6 +84,7 @@ public:
     void resetInputClips() { inClips.store (0, std::memory_order_relaxed); }
     float getSlotCpu (int s) const { return s >= 0 && s < kNumSlots ? slotCpu[s].load (std::memory_order_relaxed) : 0.0f; }
     double getSampleRate() const { return sr; }
+    int getRunningSlot() const { return runningSlot.load (std::memory_order_relaxed); }   // slot the audio thread is in, -1 = none (diagnosis)
     std::atomic<bool> trails { true };   // delays / reverbs ring out after bypass instead of being cut (slots set to "Global")
     enum TailMode { TailGlobal = 0, TailTrails, TailCut };
 
@@ -181,6 +182,7 @@ private:
     std::vector<float> wetL, wetR, dryL, dryR;
     std::atomic<float> inPeak { 0.0f }, outPeak { 0.0f }, meterInPeak { 0.0f };
     std::atomic<int> inClips { 0 };
+    std::atomic<int> runningSlot { -1 };
     std::atomic<float> slotCpu[kNumSlots] {};
     double cpuNs[kNumSlots] = {};
     int cpuSamples = 0;

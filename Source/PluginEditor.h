@@ -2,6 +2,7 @@
 #include "I18n.h"
 #include <JuceHeader.h>
 #include "PluginProcessor.h"
+#include "AudioWatchdog.h"
 #include "dsp/Tuner.h"
 
 // Any control with a right-click hook (used for MIDI learn); a right-click never changes the control itself
@@ -585,6 +586,8 @@ private:
     juce::Array<double> taps;
     std::unique_ptr<juce::FileChooser> chooser;
     juce::String note; double noteUntil = 0; int shownRender = 0;
+    AudioWatchdog watchdog; juce::String watchedDevice;
+    void watchAudio();
     void showRecordingsMenu();
     void pickDI (bool render);
 public:

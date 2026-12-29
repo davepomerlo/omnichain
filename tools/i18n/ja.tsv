@@ -701,3 +701,7 @@ No input	入力なし
 In #	入力#
 Click: play that input in both ears. Right-click: keep stereo.	クリック：その入力を両耳で鳴らします。右クリック：ステレオのまま。
 Your guitar only comes in on input #, so you hear it in one ear. Click to hear input # in both ears (right-click: keep stereo)	ギターは入力#だけに来ているため片耳でしか聞こえません。クリックで入力#を両耳で鳴らします（右クリック：ステレオのまま）
+Open the audio log	オーディオログを開く
+Sound restarted	音声を再開しました
+The sound has stopped	音声が停止しました
+OmniChain can't restart the sound by itself. Save your preset, then close OmniChain and open it again.\n\nWhat happened is in the audio log (Recordings > Open the audio log).	OmniChainが自動で音声を再開できませんでした。プリセットを保存してから、OmniChainを閉じて開き直してください。\n\n詳しい内容はオーディオログ（録音フォルダ > オーディオログを開く）にあります。

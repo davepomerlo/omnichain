@@ -2700,6 +2700,8 @@ void StandaloneBar::showRecordingsMenu()
     m.addItem (5, tr ("Render a DI file through your sound to a WAV..."), ! proc.isRendering());
     m.addSeparator();
     m.addItem (6, tr ("Record the dry DI too"), true, proc.recordDI.load());
+    m.addSeparator();
+    m.addItem (7, tr ("Open the audio log"), oc_audio::logFile().existsAsFile());
     SafePointer<StandaloneBar> safe (this);
     m.showMenuAsync (PopupMenu::Options().withTargetComponent (&folderBtn), [safe] (int r)
     {
@@ -2711,6 +2713,7 @@ void StandaloneBar::showRecordingsMenu()
         else if (r == 4) p.reampLoop = ! p.reampLoop.load();
         else if (r == 5) safe->pickDI (true);
         else if (r == 6) p.recordDI = ! p.recordDI.load();
+        else if (r == 7) oc_audio::logFile().startAsProcess();
     });
 }
 
@@ -2728,8 +2731,64 @@ void StandaloneBar::pickDI (bool render)
     });
 }
 
+// the sound stopped arriving from the device (see AudioWatchdog.h): restart it, and write down what happened
+void StandaloneBar::watchAudio()
+{
+   #if JucePlugin_Build_Standalone
+    auto* h = StandalonePluginHolder::getInstance();
+    if (h == nullptr) return;
+    auto& dm = h->deviceManager;
+    auto* dev = dm.getCurrentAudioDevice();
+    const String id = dev == nullptr ? String() : dev->getTypeName() + dev->getName() + String (dev->getCurrentSampleRate()) + "/" + String (dev->getCurrentBufferSizeSamples())
+                                                    + dev->getActiveInputChannels().toString (2);
+    const bool reopening = dev == nullptr && watchdog.isDown();     // our restart couldn't open it yet: keep trying
+    if (id != watchedDevice && ! reopening)
+    {
+        watchedDevice = id; watchdog.rearm();
+        oc_audio::log ("OmniChain " JucePlugin_VersionString " | " + SystemStats::getOperatingSystemName() + " | " + oc_audio::describeDevice (dm));
+    }
+    // leave the device alone while a dialog (Audio settings, the driver's own panel) is open
+    const bool watch = (dev != nullptr || reopening) && Component::getNumCurrentlyModalComponents() == 0;
+    const auto finished = proc.blocksFinished.load (std::memory_order_acquire);
+    const auto started = proc.blocksStarted.load (std::memory_order_relaxed);
+    auto say = [this] (const String& s) { note = tr (s); noteUntil = Time::getMillisecondCounterHiRes() + 10000.0; };
+    auto warn = [this] { AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, tr ("The sound has stopped"),
+        tr ("OmniChain can't restart the sound by itself. Save your preset, then close OmniChain and open it again.\n\nWhat happened is in the audio log (Recordings > Open the audio log).")); };
+    switch (watchdog.tick (Time::getMillisecondCounterHiRes(), started, finished, watch))
+    {
+        case AudioWatchdog::Action::none: break;
+        case AudioWatchdog::Action::restart:
+        {
+            // written before the restart, in case the driver hangs while closing
+            oc_audio::log ("STOPPED: no audio for " + String (roundToInt (watchdog.stalledMs)) + " ms, after " + String (finished) + " blocks. Restart "
+                           + String (watchdog.restarts) + " of " + String (AudioWatchdog::kMaxRestarts) + " | " + oc_audio::describeDevice (dm));
+            const bool ok = oc_audio::restartAudio (dm);
+            oc_audio::log (String (ok ? "device reopened" : "device did NOT reopen") + " | " + oc_audio::describeDevice (dm));
+            break;
+        }
+        case AudioWatchdog::Action::recovered:
+            oc_audio::log ("audio is running again");
+            say ("Sound restarted");
+            break;
+        case AudioWatchdog::Action::stuckInside:
+        {
+            const int slot = proc.engine.getRunningSlot();
+            oc_audio::log ("STUCK inside OmniChain's own processing, " + (slot >= 0 ? "slot " + String (slot + 1) + " (" + oc::getInfo (proc.getSlotType (slot)).name + ")" : String ("outside the slots"))
+                           + ", preset " + proc.currentPresetName + " | " + oc_audio::describeDevice (dm));
+            warn();
+            break;
+        }
+        case AudioWatchdog::Action::gaveUp:
+            oc_audio::log ("gave up restarting | " + oc_audio::describeDevice (dm));
+            warn();
+            break;
+    }
+   #endif
+}
+
 void StandaloneBar::timerCallback()
 {
+    watchAudio();
    #if JucePlugin_Build_Standalone
     if (auto* h = StandalonePluginHolder::getInstance())
     {
